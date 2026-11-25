@@ -83,10 +83,26 @@ def statistics(C: np.ndarray, scheme: Scheme, mu: np.ndarray, p01, p10) -> dict:
     return res
 
 
-def ci(samples, level=0.95):
-    a = (1 - level) / 2
+def nan_quantiles(samples, qs) -> np.ndarray:
+    """np.nanquantile(samples, qs, axis=0), with columns that are entirely NaN returned as NaN.
+
+    Some statistics are undefined by construction for some observables (eta_eff at mu = 0,
+    cost_rel_ideal at |mu| = 1); all their bootstrap replicates are NaN. Those columns are skipped
+    explicitly, so np.nanquantile never sees an all-NaN slice (for which it emits a RuntimeWarning
+    and returns NaN). The values are identical to a plain np.nanquantile call."""
     s = np.asarray(samples, float)
-    return np.nanquantile(s, [a, 1 - a], axis=0)
+    flat = s.reshape(s.shape[0], -1)
+    out = np.full((len(qs), flat.shape[1]), np.nan)
+    ok = ~np.isnan(flat).all(axis=0)
+    if ok.any():
+        out[:, ok] = np.nanquantile(flat[:, ok], qs, axis=0)
+    return out.reshape((len(qs),) + s.shape[1:])
+
+
+def ci(samples, level=0.95):
+    """Percentile interval over the bootstrap axis 0, ignoring NaN replicates."""
+    a = (1 - level) / 2
+    return nan_quantiles(samples, [a, 1 - a])
 
 
 def summarise(point: dict, boot: dict, levels=(0.95, 0.99)) -> dict:

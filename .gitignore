@@ -11,3 +11,5 @@ qiskit-ibm.json
 .env
 .claude/
 *.log
+# output of scripts/reproduce_v1.py (identical to reference/)
+results/v1/

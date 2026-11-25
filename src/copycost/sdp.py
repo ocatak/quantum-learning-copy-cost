@@ -3,17 +3,31 @@
 eta*(A_1..A_G) = max eta  s.t. there is a POVM {F_b}_{b in {+-1}^G} with marginals (I + eta b_k A_k)/2.
 For a single group, 1/eta*^2 is its cost in the covering program of Definition 3; the incompatibility
 number kappa of a family is the value of that program over all groups (see ``copycost.kappa``).
+
+``solve_joint_sharpness`` is the only implementation of this program in the repository;
+``copycost.kappa.eta_star_group`` and ``jointpovm.sdp.eta_star`` call it.
+
+Solver policy (all callers): Clarabel first; if it does not report an optimal solution, SCS at
+eps = 1e-9; if that is not optimal either, ``RuntimeError``. "Solution may be inaccurate" warnings
+are suppressed because an inaccurate solve is caught by the status check.
 """
 from __future__ import annotations
 
 import itertools
+import warnings
 
 import numpy as np
 
 from .operators import X, Z
 
 
-def eta_star(A: list[np.ndarray]) -> float:
+def solve_joint_sharpness(A: list[np.ndarray], clarabel_opts: dict | None = None,
+                          return_povm: bool = False):
+    """Solve the joint-measurability SDP for the observables A (each A_k^2 = I).
+
+    clarabel_opts: extra keyword arguments for Clarabel (e.g. tolerances); None = solver defaults.
+    Returns eta*, or (eta*, {b: F_b}) with numpy effects if return_povm is True.
+    """
     import cvxpy as cp
     d, G = A[0].shape[0], len(A)
     eta = cp.Variable()
@@ -22,8 +36,22 @@ def eta_star(A: list[np.ndarray]) -> float:
     cons = [F[b] >> 0 for b in outs] + [sum(F.values()) == np.eye(d)]
     for k in range(G):
         cons.append(sum(F[b] for b in outs if b[k] == 1) == (np.eye(d) + eta * A[k]) / 2)
-    cp.Problem(cp.Maximize(eta), cons).solve(solver=cp.CLARABEL)
+    prob = cp.Problem(cp.Maximize(eta), cons)
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", message="Solution may be inaccurate")
+        prob.solve(solver=cp.CLARABEL, **(clarabel_opts or {}))
+        if prob.status != cp.OPTIMAL:
+            prob.solve(solver=cp.SCS, eps=1e-9, max_iters=200000)
+    if prob.status != cp.OPTIMAL:
+        raise RuntimeError(f"joint-measurability SDP ended with status {prob.status}")
+    if return_povm:
+        return float(eta.value), {b: np.asarray(F[b].value) for b in outs}
     return float(eta.value)
+
+
+def eta_star(A: list[np.ndarray]) -> float:
+    """eta*(A) with Clarabel's default tolerances (the setting of the paper's Table 2)."""
+    return solve_joint_sharpness(A)
 
 
 def pair_observables(theta_deg: float) -> list[np.ndarray]:

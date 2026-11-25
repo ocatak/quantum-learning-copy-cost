@@ -79,16 +79,16 @@ def budget_grid() -> np.ndarray:
     return np.unique(np.round(np.logspace(np.log10(60), np.log10(2.5e5), 34)).astype(int))
 
 
-def b90(fun, G: int, lo: float = 10, hi: float = 2e6) -> float:
+def b90(fun, G: int, lo: float = 10, hi: float = 2e6, rel: float = 1.02, iters: int = 26) -> float:
     """Budget at which fun(B, G) reaches 0.9: bisection in log B on a monotone (noisy) curve,
-    stopped at 2% relative resolution. Returns the upper end of the bracket."""
-    for _ in range(26):
+    stopped at relative resolution ``rel`` (2% in the paper runs). Returns the upper end of the bracket."""
+    for _ in range(iters):
         mid = int(np.sqrt(lo * hi))
         if fun(mid, G) >= 0.9:
             hi = mid
         else:
             lo = mid
-        if hi / lo < 1.02:
+        if hi / lo < rel:
             break
     return hi
 

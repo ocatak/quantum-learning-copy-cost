@@ -17,9 +17,10 @@ notebooks/05_kappa_and_checks.ipynb with seed 11 reproduces reference/kappa_cove
 from __future__ import annotations
 
 import itertools
-import warnings
 
 import numpy as np
+
+from .sdp import solve_joint_sharpness
 
 PAULI = {"I": np.eye(2), "X": np.array([[0, 1], [1, 0]]), "Y": np.array([[0, -1j], [1j, 0]]),
          "Z": np.diag([1, -1])}
@@ -43,27 +44,11 @@ def is_commuting(A: list[np.ndarray], S) -> bool:
 
 
 def eta_star_group(A: list[np.ndarray], S) -> float:
-    """eta*(S) by semidefinite programming (Definition 3). Checks the solver status and falls
-    back to SCS if Clarabel does not report an optimal solution."""
-    import cvxpy as cp
+    """eta*(S) by semidefinite programming (Definition 3); 1 for a single observable.
+    Delegates to ``copycost.sdp.solve_joint_sharpness`` (Clarabel, SCS fallback, status check)."""
     if len(S) == 1:
         return 1.0
-    d = A[0].shape[0]
-    outs = list(itertools.product([1, -1], repeat=len(S)))
-    F = {b: cp.Variable((d, d), hermitian=True) for b in outs}
-    eta = cp.Variable()
-    cons = [F[b] >> 0 for b in outs] + [sum(F.values()) == np.eye(d)]
-    for i, k in enumerate(S):
-        cons.append(sum(F[b] for b in outs if b[i] == 1) == (np.eye(d) + eta * A[k]) / 2)
-    prob = cp.Problem(cp.Maximize(eta), cons)
-    with warnings.catch_warnings():               # an inaccurate solve is caught by the status check below
-        warnings.filterwarnings("ignore", message="Solution may be inaccurate")
-        prob.solve(solver=cp.CLARABEL)
-        if prob.status != cp.OPTIMAL:
-            prob.solve(solver=cp.SCS, eps=1e-9, max_iters=200000)
-    if prob.status != cp.OPTIMAL:
-        raise RuntimeError(f"SDP for {S} ended with status {prob.status}")
-    return float(eta.value)
+    return solve_joint_sharpness([A[k] for k in S])
 
 
 def thresholds(A: list[np.ndarray], groups=None) -> dict:

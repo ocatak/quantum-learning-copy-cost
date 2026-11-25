@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 
 from . import schemes as S
-from .analysis import (bootstrap_tables, calibration_from_counts, count_table, statistics,
+from .analysis import (nan_quantiles, bootstrap_tables, calibration_from_counts, count_table, statistics,
                        summarise)
 from .axes import EZ
 from .predictions import predict
@@ -202,8 +202,8 @@ def _ratios(plan, results, boots):
 def _ci_entry(point, boot):
     point = np.asarray(point, float); boot = np.asarray(boot, float)
     return {"value": point.tolist(),
-            "ci95": np.nanquantile(boot, [0.025, 0.975], axis=0).tolist(),
-            "ci99": np.nanquantile(boot, [0.005, 0.995], axis=0).tolist()}
+            "ci95": nan_quantiles(boot, [0.025, 0.975]).tolist(),
+            "ci99": nan_quantiles(boot, [0.005, 0.995]).tolist()}
 
 
 def _jsonify(x):

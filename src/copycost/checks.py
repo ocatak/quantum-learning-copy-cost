@@ -20,6 +20,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from .selection import success_nonadaptive
+
 SIG = [np.array([[0, 1], [1, 0]]), np.array([[0, -1j], [1j, 0]]), np.diag([1.0, -1.0])]
 I2 = np.eye(2)
 BS = np.array([[b0, b1, b2] for b0 in (1, -1) for b1 in (1, -1) for b2 in (1, -1)])   # joint outcomes
@@ -60,19 +62,9 @@ def estimates(Rb: np.ndarray, B: int, learner: str, T: int, rng: np.random.Gener
 
 
 def binomial_model_success(B: int, m: int, eps: float, learner: str, T: int, rng: np.random.Generator) -> float:
-    """The binomial model of ``selection.success_nonadaptive`` with G = 3, for comparison."""
-    K = 3 * m
-    if learner == "grouped":
-        n = np.full(3, B // 3)
-        n[:B % 3] += 1
-        nk, bias = np.tile(n, m), eps
-    else:
-        nk, bias = np.full(K, B), eps / np.sqrt(3)
-    p = np.full(K, 0.5)
-    p[0] = (1 + bias) / 2
-    S = rng.binomial(np.broadcast_to(nk, (T, K)), np.broadcast_to(p, (T, K))) / np.maximum(nk, 1)
-    S = S + 1e-9 * rng.random((T, K))
-    return float(np.mean(S.argmax(1) == 0))
+    """The binomial model of ``selection.success_nonadaptive`` with G = 3 and K = 3m, for comparison
+    (learner 'grouped' or 'joint'; any other name is treated as 'joint', as in the v1 script)."""
+    return success_nonadaptive(B, 3, "grouped" if learner == "grouped" else "joint", rng, T=T, K=3 * m, eps=eps)
 
 
 def hard_instance_check(rng: np.random.Generator, m: int = 10, eps: float = 0.1, T: int = 6000,
