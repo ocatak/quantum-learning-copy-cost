@@ -1,8 +1,8 @@
 <div align="center">
 
-# Quantum Measurement Incompatibility Multiplies Sample Complexity: Minimax Bounds for Model Selection
+# The Copy Cost of Incompatibility: Minimax Bounds for Supervised Quantum Learning with Single-Copy Measurements
 
-### How many quantum state copies does it cost to learn from incompatible observables?
+### How many quantum state copies does it cost to select among incompatible observables?
 
 **Reproducible Python code for quantum learning theory: joint measurability, unsharp (POVM) measurements, incompatibility and sample complexity, with noisy Qiskit circuit simulations.**
 
@@ -33,23 +33,30 @@ problem: **incompatible observables cannot be measured sharply on the same copy*
 to split the copies into groups of compatible observables (measurement contexts). The quantum alternative is
 a **joint unsharp measurement** (a POVM that reads every observable with reduced sharpness η on every copy).
 
-This repository contains the code behind the preprint *Quantum Measurement Incompatibility Multiplies Sample Complexity: Minimax Bounds for Model Selection*, which shows that:
+This repository contains the code behind the preprint *The Copy Cost of Incompatibility: Minimax Bounds for
+Supervised Quantum Learning with Single-Copy Measurements*. The numerics cover:
 
-* the price of incompatibility is captured by an **incompatibility number κ**: the value of a covering
-  linear program. Weights w_C ≥ 0 on groups C must give every observable Σ_{C∋k} w_C η\*(C)² ≥ 1, and κ is
-  the smallest total weight Σ_C w_C. Here η\*(C) is the joint-measurability threshold of group C, computed by
-  **semidefinite programming (SDP)**. Groups may overlap, so κ can be smaller than the best partition. With
-  commuting groups only, the program is the fractional chromatic number of the conflict graph, so
-  1 ≤ κ ≤ G, the number of compatible measurement contexts;
-* for **anticommuting Pauli blocks** of size G, κ = G. Non-adaptive single-copy learners need a factor G more
-  copies, and this is tight up to constants, even with unsharp joint measurements or entangled measurements
-  across blocks. Adaptive learners also pay a factor G; whether adaptivity can remove a log K factor is open;
-* for **weakly incompatible qubit pairs** at angle θ, the joint POVM costs κ(θ) = 1 + sin θ and **beats every
-  sharp grouping** (which costs 2) in the upper bound; no matching lower bound is known for the pair, and for
-  the Pauli families examined, randomised sharp grouping already attains κ;
-* the joint POVMs can be implemented as **randomized single-qubit basis measurements**, which are simulated
-  here with the calibration-based noise model of a 156-qubit IBM Heron r2 device, including **readout-error
-  calibration**.
+* the **incompatibility number κ**: the value of a covering linear program. Weights w_C ≥ 0 on groups C must give
+  every observable Σ_{C∋k} w_C η\*(C)² ≥ 1, and κ is the smallest total weight Σ_C w_C. Here η\*(C) is the
+  joint-measurability threshold of group C, computed by **semidefinite programming (SDP)**. κ is the cost of
+  estimating *every* candidate's risk with binary-outcome joint measurements, which is what empirical risk
+  minimisation on a measurement schedule pays. With commuting groups only, the program is the fractional chromatic
+  number of the conflict graph, so 1 ≤ κ ≤ G, the number of compatible measurement contexts;
+* **selection needs only contrasts.** Choosing the best candidate needs the differences μ_k − μ_l, which can be much
+  cheaper to estimate than all μ_k (experiments E1–E3, notebook 6):
+  * a **qubit pair** at angle θ: a sharp measurement along a − a′ estimates μ_A − μ_A′ with per-copy variance
+    4 sin²(θ/2), against 4 sin(θ/2)(cos(θ/2) + sin(θ/2)) for the joint POVM, 4 for grouping and 2 for independent ideal
+    readings (E1);
+  * the **tilted family** A_k = cos ε Z₀ + sin ε P_k (ε = 1/K): a uniformly random sharp P_k needs about K log K / t²
+    copies, sharp grouping about K log K/(t sin ε)², and the κ-cover measurement (κ ≤ (cos ε + √K sin ε)² → 1) lies in
+    between (E2, with the lower bound (sin ε/8)√(K/B) of HOWMANY preliminary result P3);
+  * **coplanar directions** (L per qubit): worst-case second moment L for grouping, 1/η\*_L² for the joint POVM read
+    out as binary outcomes (9/4 at L = 3), and 2 for a random-direction linear estimator, for every L (E3). A convex
+    program (`copycost.estimation_cost`) shows that all three measurements reach 2 when the post-processing is linear
+    and unrestricted;
+* **anticommuting Pauli blocks** of size G: κ = G, and the matching single-copy lower bounds;
+* the joint POVMs implemented as **randomized single-qubit basis measurements**, simulated with the calibration-based
+  noise model of a 156-qubit IBM Heron r2 device, including **readout-error calibration**.
 
 ```mermaid
 flowchart LR
@@ -58,6 +65,8 @@ flowchart LR
     B -->|"joint unsharp POVM<br/>sharpness η*"| D["cost ∝ κ = min Σ w_C<br/>s.t. Σ w_C η*(C)² ≥ 1"]
     D --> E["Anticommuting block:<br/>κ = G (matching lower bound)"]
     D --> F["Qubit pair at angle θ:<br/>κ = 1 + sin θ &lt; 2"]
+    A --> H{"Select the best?"}
+    H -->|"estimate contrasts<br/>μ_k − μ_l only"| I["qubit pair: variance 4 sin²(θ/2)<br/>tilted family: K log K / t²"]
     D --> G["Randomized basis circuits<br/>+ readout calibration<br/>(noisy Qiskit simulation)"]
 ```
 
@@ -93,6 +102,11 @@ rescales it by 1 − p₀₁ − p₁₀, and calibration removes the rescaling.
 | Table 2 | SDP joint-measurability thresholds vs. closed forms, incompatibility numbers κ | 01 | `results/table1_sdp.tex` |
 | Table 3 | Tomographic sharpness of the pair POVM, raw and calibrated (noise model, qubit 72) | 04 | `results/table2_noisysim.tex` |
 | Table 4 | Effect of asymmetric readout error and of symmetric vs. full calibration | 04 | `results/table3_asym.tex` |
+| E1 | Pair selection: exact per-copy variances, B₀.₉ of four learners | 06 | `results/e1_pair_selection.json`, `figures/fig_pair_selection.pdf` |
+| E2 | Tilted family: B₀.₉ vs K, P3 lower-bound check, worst-case excess risk | 06 | `results/e2_tilted.json`, `figures/fig_tilted.pdf` |
+| E3 | Coplanar family: second moments (closed form, convex program, Monte Carlo), selection | 06 | `results/e3_coplanar.json`, `figures/fig_coplanar.pdf` |
+
+Table and section numbers refer to v1 of the preprint; E1–E3 are the new experiments of v2.
 
 ## Quick start
 
@@ -120,9 +134,10 @@ done
 |---|---|---|---|
 | 1 | [`01_operators_and_sdp_thresholds`](notebooks/01_operators_and_sdp_thresholds.ipynb) | Machine-precision checks of the joint POVM (positivity, completeness, marginals, Born rule) for G ≤ 9; SDP thresholds η\* for anticommuting blocks and qubit pairs (**Table 2**) | < 1 min |
 | 2 | [`02_anticommuting_selection`](notebooks/02_anticommuting_selection.ipynb) | Monte Carlo selection on hard instances (K = 90, ε = 0.1): grouped contexts, joint POVM, sequential halving (**Figs. 2, 3**) | ~1 min |
-| 3 | [`03_qubit_pairs`](notebooks/03_qubit_pairs.ipynb) | Copies needed to estimate all correlations of 10 qubit pairs vs. angle θ (**Fig. 4**) | < 1 min |
+| 3 | [`03_qubit_pairs`](notebooks/03_qubit_pairs.ipynb) | **Estimation** (not selection): copies needed to estimate all correlations of 10 qubit pairs vs. angle θ (**Fig. 4**) | < 1 min |
 | 4 | [`04_noisy_simulation`](notebooks/04_noisy_simulation.ipynb) | Randomized-basis circuits on Qiskit Aer with the `FakeKingston` noise model and an asymmetric readout model; marginal tomography, calibration, bootstrap intervals (**Tables 3, 4, Fig. 5**) | < 1 min |
 | 5 | [`05_kappa_and_checks`](notebooks/05_kappa_and_checks.ipynb) | Incompatibility number κ by Algorithm 1 (SDP thresholds + covering LP); the 5-cycle example (κ = 5/2 < κ_part = 2.639 < G = 3); the 30-family test of Open problem 2; Born-rule check of the binomial model; typical instances; repeatability of B₀.₉ over five seeds (**Sections 5–7**) | ~10 min |
+| 6 | [`06_contrasts`](notebooks/06_contrasts.ipynb) | Experiments E1–E3 of v2: pair selection through the contrast, tilted family and P3 lower bound, coplanar family with the estimation-cost convex program (**new figures** `fig_pair_selection`, `fig_tilted`, `fig_coplanar`) | ~4 min |
 
 The notebooks are committed **with their outputs**, so they can be read on GitHub without running anything.
 Notebooks 2–5 have a `RECOMPUTE` flag; set it to `False` to redraw from saved results.
@@ -131,7 +146,7 @@ Notebooks 2–5 have a `RECOMPUTE` flag; set it to `False` to redraw from saved 
 
 ```
 quantum-learning-copy-cost/
-├── notebooks/              five notebooks that regenerate all tables, figures and quoted numbers
+├── notebooks/              six notebooks that regenerate all tables, figures and quoted numbers
 ├── src/
 │   ├── copycost/           numerics of the main text
 │   │   ├── operators.py      anticommuting Pauli families (Jordan–Wigner), joint POVM checks
@@ -140,14 +155,21 @@ quantum-learning-copy-cost/
 │   │   ├── pairs.py          estimation with weakly incompatible qubit pairs
 │   │   ├── kappa.py          incompatibility number κ (Algorithm 1: thresholds + covering LP), Λ, 5-cycle
 │   │   ├── checks.py         Born-rule check of the binomial model, typical instances
+│   │   ├── contrasts.py      E1: pair selection via the contrast; exact count laws, Born-rule sampler
+│   │   ├── tilted.py         E2: tilted family, κ-cover measurement, P3 KL bound and lower bound
+│   │   ├── coplanar.py       E3: coplanar family; grouping, κ-joint and random-direction learners
+│   │   ├── estimation_cost.py convex program: best unbiased estimators of a fixed POVM
+│   │   ├── experiments.py    drivers of E1–E3 (fixed seeds)
+│   │   ├── reproduce.py      drivers of the v1 data (formerly the standalone scripts of the paper source)
+│   │   ├── figures.py        all paper figures of the main text
 │   │   └── style.py          figure style
 │   └── jointpovm/          randomized-basis implementation of joint POVMs (Qiskit)
 │       ├── axes, schemes, states, circuits, povm    schemes, states, circuits, POVM reconstruction
 │       ├── sampling, execute                        multinomial shot allocation; Aer / fake backend / IBM executors
 │       ├── predictions, analysis, experiment        exact predictions, estimators, bootstrap, plan → run → analyse
 │       └── sdp, figures
-├── scripts/                command-line runs (simulator, fake backend, IBM hardware dry run, reports)
-├── tests/                  pytest suite (operator identities, κ, statistics, pipeline)
+├── scripts/                command-line runs (v1 reproduction, E1–E3, simulator, fake backend, IBM hardware dry run)
+├── tests/                  pytest suite (operator identities, κ, statistics, pipeline, E1–E3, estimation cost)
 ├── reference/              data behind the published figures and tables, for comparison
 ├── results/                notebook output: JSON with full metadata, LaTeX table rows
 └── figures/                notebook output: PDF and PNG figures
@@ -159,18 +181,17 @@ quantum-learning-copy-cost/
   Qiskit, Qiskit Aer, Qiskit IBM Runtime, matplotlib).
 * **Fixed seeds.** Selection (20261114), qubit pairs (7), operator checks (1), κ and random families (11),
   Born-rule and typical instances (20261117), B₀.₉ repeatability (1000 + 17 r + G), shot allocation (1234),
-  simulator (4321), bootstrap (99).
-* **Checks against the paper.** Each notebook compares its output with `reference/`:
-  * Table 2 and Tables 3–4 are reproduced exactly.
-  * Notebook 5 reproduces κ, κ_part, G, Λ and the subfamily bound of the 5-cycle and of all 30 random families
-    exactly (one degenerate LP returns a different but equally optimal cover). Its Monte Carlo parts (Born-rule
-    check, typical instances, B₀.₉ repeatability) are bit-identical to the paper data only under the NumPy version
-    used for the paper; with the pinned NumPy they agree within Monte Carlo error, and the code is bit-identical to
-    the original scripts run in the same environment.
-  * The qubit-pair curve matches at 18 of 19 angles.
-  * The selection curves agree within Monte Carlo error. The rerun in notebook 2 gives B₀.₉ ≈ 1501 G and a
-    normalized cost of 3.24–3.43; the paper, computed from `reference/sim_anticommuting.json`, quotes 1507 G and
-    3.27–3.40. The difference is Monte Carlo and bisection error (B₀.₉ differs by at most 2.4%).
+  simulator (4321), bootstrap (99); E1 (20261125), E2 (20261126), E3 (20261127), each item with its own generator
+  `default_rng([seed, ...])` as documented in `copycost.experiments` and in the JSON files.
+* **One source of truth.** The standalone scripts of the v1 paper source (`verify_povm.py`, `sdp_eta.py`,
+  `simulate.py`, `simulate_pairs.py`, `kappa_cover.py`, `born_rule_check.py`, `b90_reps.py`, `make_figures.py`) are
+  replaced by `copycost.reproduce`, `copycost.figures` and `scripts/reproduce_v1.py`. All SDPs go through
+  `copycost.sdp.solve_joint_sharpness` (Clarabel, SCS fallback, status check).
+* **Checks against the paper.** `python scripts/reproduce_v1.py` reruns every v1 computation through the package and
+  compares it with `reference/`. With the pinned environment, all six data files (`sdp_eta`, `sim_anticommuting`,
+  `sim_pairs`, `kappa_cover`, `born_rule_check`, `b90_reps`) are **bit-identical** to the paper data, and so are the
+  outputs of the original v1 scripts run in the same environment. Tables 2–4 are reproduced exactly by notebooks 1
+  and 4. E1–E3 are compared with `reference/e*_*.json` in notebook 6.
 * **Full metadata.** Every results file records package versions, seeds, transpiled circuit depth, the qubit
   used and the backend calibration values.
 * **No quantum hardware needed.** `FakeKingston` runs locally on Qiskit Aer with a stored calibration snapshot of
@@ -179,7 +200,9 @@ quantum-learning-copy-cost/
 ### Command-line interface
 
 ```bash
-python -m pytest -rA                                                    # test suite (~1 min)
+python -m pytest -q                                                     # test suite (~3 min)
+python scripts/reproduce_v1.py                                          # v1 data, compared with reference/ (~8 min)
+python scripts/run_contrasts.py                                         # E1–E3 JSON and figures (~4 min)
 python scripts/sdp_thresholds.py                                        # SDP thresholds → results/sdp_eta.json
 python scripts/run_simulator.py                                         # noiseless Aer
 python scripts/run_simulator.py --readout-p 0.0085 --readout-p10 0.098  # asymmetric readout error
@@ -225,8 +248,19 @@ pair at angle θ, κ = 1/η\*² = 1 + sin θ ≤ 2.
 
 It depends on the family. For pairwise anticommuting Pauli operators (G per block), κ = G equals the number of
 contexts, so the two strategies cost the same. The paper proves that no non-adaptive single-copy learner does
-better (up to constants), and that adaptive learners also pay the factor G, up to an open log K factor. For two
-qubit observables at angle θ, κ(θ) = 1 + sin θ < 2, so the joint POVM beats sharp grouping. Notebook 3 shows this.
+better (up to constants), and that adaptive learners also pay a factor growing with G. For two qubit observables at
+angle θ, κ(θ) = 1 + sin θ < 2, so the joint POVM beats sharp grouping for estimating both correlations (notebook 3).
+For selecting the better of the two, a sharp measurement along the contrast direction is cheaper still (notebook 6).
+</details>
+
+<details>
+<summary><b>Why can selection be cheaper than κ?</b></summary>
+
+κ prices the estimation of every candidate's correlation μ_k from binary outcomes. Selecting the best candidate needs
+only the differences μ_k − μ_l. For two qubit observables A = a·σ and A′ = a′·σ, A − A′ = 2 sin(θ/2) n·σ with
+n = (a − a′)/|a − a′|, so one sharp measurement along n estimates the difference with per-copy variance 4 sin²(θ/2),
+far below the joint POVM (4 sin(θ/2)(cos(θ/2) + sin(θ/2))) at small θ. Notebook 6 quantifies this for the pair, the
+tilted family and the coplanar family.
 </details>
 
 <details>
@@ -268,7 +302,7 @@ If you use this code, please cite the preprint ([`CITATION.cff`](CITATION.cff) i
 ```bibtex
 @misc{catak2026copycost,
   author       = {Catak, Ferhat {\"O}zgur},
-  title        = {Quantum Measurement Incompatibility Multiplies Sample Complexity: Minimax Bounds for Model Selection},
+  title        = {The Copy Cost of Incompatibility: Minimax Bounds for Supervised Quantum Learning with Single-Copy Measurements},
   year         = {2026},
   howpublished = {Preprint},
   note         = {Code: \url{https://github.com/ocatak/quantum-learning-copy-cost}}

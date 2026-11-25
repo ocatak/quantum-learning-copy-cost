@@ -4,13 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "quantum-learning-copy-cost"
-version = "1.0.0"
-description = "Code for 'Quantum Measurement Incompatibility Multiplies Sample Complexity: Minimax Bounds for Model Selection': joint measurability, unsharp POVMs and the sample complexity of learning with incompatible quantum observables"
+version = "1.1.0"
+description = "Code for 'The Copy Cost of Incompatibility: Minimax Bounds for Supervised Quantum Learning with Single-Copy Measurements': joint measurability, contrasts, unsharp POVMs and the copy complexity of selecting among incompatible quantum observables"
 readme = "README.md"
 requires-python = ">=3.11"
 authors = [{ name = "Ferhat Özgur Catak" }]
 keywords = ["quantum learning theory", "sample complexity", "incompatible observables", "joint measurability",
-            "POVM", "unsharp measurement", "semidefinite programming", "qiskit", "randomized measurements",
+            "POVM", "unsharp measurement", "contrast estimation", "model selection", "semidefinite programming", "qiskit", "randomized measurements",
             "readout error mitigation"]
 classifiers = [
     "Programming Language :: Python :: 3",
