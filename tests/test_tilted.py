@@ -45,7 +45,7 @@ def test_kappa_cover_not_above_sdp_threshold():
 
 
 def test_p3_kl_inequality_random_povms():
-    """P3: sum_J KL(q_0 || q_J) <= 2 t^2 for every POVM (N = 3 qubits, K = 6, t <= 1/2)."""
+    """Theorem 5(iii) proof: sum_J KL(q_0 || q_J) <= 2 t^2 for every POVM (N = 3 qubits, K = 6, t <= 1/2)."""
     K = 6
     _, P = tl.operators(K)
     d = P[0].shape[0]
@@ -98,3 +98,36 @@ def test_learner_ordering():
     K, B = 8, 3000
     s = {L: tl.success(B, K, L, rng, T=4000) for L in tl.LEARNERS}
     assert s["contrast"] > s["joint"] > s["grouped"]
+
+
+def _mom_per_copy(B, K, rng, T, t, delta=0.1):
+    """Algorithm 5 simulated copy by copy (k uniform, s from the Born rule on rho_J), for comparison."""
+    eps = 1 / K
+    m = tl.mom_blocks(K, delta)
+    n = B // m
+    k = rng.integers(0, K, size=(T, m, n))
+    s = np.where(rng.random((T, m, n)) < np.where(k == 0, (1 + t) / 2, 0.5), 1, -1)
+    S = np.stack([np.sum(s * (k == j), -1) for j in range(K)], -1).astype(float)    # (T, m, K)
+    Zb = (S[..., :, None] - S[..., None, :]) * K * np.sin(eps) / n
+    score = np.median(Zb, axis=1).min(-1) + 1e-9 * rng.random((T, K))
+    return float(np.mean(score.argmax(1) == 0))
+
+
+def test_algorithm5_counts_vs_per_copy():
+    rng = np.random.default_rng(7)
+    K, t, T = 4, 0.3, 3000
+    for B in (200, 600):
+        a = tl.success_mom(B, K, rng, T=T, t=t)
+        b = _mom_per_copy(B, K, rng, T, t)
+        se = np.sqrt(max(a * (1 - a), 1e-3) * 2 / T)
+        assert a == pytest.approx(b, abs=4.5 * se)
+
+
+def test_algorithm5_blocks_and_budget():
+    assert tl.mom_blocks(4, 0.1) == int(np.ceil(8 * np.log(160)))
+    with pytest.raises(ValueError):
+        tl.success_mom(2 * tl.mom_blocks(4, 0.1) - 1, 4, np.random.default_rng(0), T=10)
+    with pytest.raises(ValueError):
+        tl.success(100, 1, "contrast", np.random.default_rng(0), T=10)
+    with pytest.raises(ValueError):
+        tl.lower_bound_t(1, 16)

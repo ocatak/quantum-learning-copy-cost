@@ -1,4 +1,4 @@
-"""Drivers of the v2 experiments E1-E3 (called by scripts/run_contrasts.py and notebooks/06_contrasts.ipynb).
+"""Drivers of the v2 experiments E1-E3, which are Q5-Q7 of the paper (called by scripts/run_contrasts.py and notebooks/06_contrasts.ipynb).
 
 Every random part uses its own generator, seeded with np.random.default_rng([SEED_Ex, i, j, ...]) where
 the integers after the base seed identify the item (angle, K, learner, repetition); the base seeds and
@@ -6,8 +6,8 @@ the item conventions are recorded in the output JSON, so any single number can b
 
 E1  pair selection (copycost.contrasts): exact per-copy variances, exact and Monte Carlo B_0.9,
     success curves at 20 degrees, Born-rule check.
-E2  tilted family (copycost.tilted): Pr[select J] versus B, B_0.9 (five seeds) for K in 4..20, the P3
-    lower-bound check at t = (1/4) sqrt(K/B), worst-case expected excess risk over t, SDP thresholds.
+E2  tilted family (copycost.tilted): Pr[select J] versus B, B_0.9 (five seeds) for K in 4..20, the lower-bound
+    check of Theorem 5(iii) at t = (1/4) sqrt(K/B), worst-case expected excess risk over t, SDP thresholds.
 E3  coplanar family (copycost.coplanar, copycost.estimation_cost): worst-case second moments (closed
     form, Monte Carlo, convex program), SDP thresholds, selection on random instances.
 """
@@ -28,8 +28,9 @@ def _rng(*key) -> np.random.Generator:
 
 def _versions() -> dict:
     import importlib.metadata as md
-    out = {}
-    for p in ("numpy", "scipy", "cvxpy", "clarabel"):
+    import sys
+    out = {"python": sys.version.split()[0]}
+    for p in ("numpy", "scipy", "cvxpy", "clarabel", "scs", "matplotlib"):
         try:
             out[p] = md.version(p)
         except md.PackageNotFoundError:
@@ -46,7 +47,7 @@ def run_e1(thetas=E1_THETAS, g: float = 0.02, T_mc: int = 20000, curve_theta: fl
            T_curve: int = 20000, T_born: int = 2000, progress: bool = False) -> dict:
     t0 = time.time()
     L = list(C.LEARNERS)
-    res = {"experiment": "E1 pair selection", "gap_g": g, "thetas_deg": list(thetas), "learners": L,
+    res = {"experiment": "E1 (paper Q5) pair selection", "gap_g": g, "thetas_deg": list(thetas), "learners": L,
            "seed": SEED_E1, "seed_convention": "default_rng([seed, theta_index, learner_index, part]); "
                                               "part 0 = MC B_0.9, 1 = MC at exact B_0.9, 2 = curve, 3 = Born check",
            "T_mc": T_mc, "versions": _versions(),
@@ -105,10 +106,11 @@ E2_KS = [4, 6, 8, 10, 12, 16, 20]
 
 def run_e2(Ks=E2_KS, t: float = 0.3, reps: int = 5, T_b90: int = 20000, T_curve: int = 10000,
            K_worst: int = 8, T_worst: int = 4000, T_lb: int = 20000, born_K=(4, 6), T_born: int = 2000,
-           sdp_K=(4, 6), progress: bool = False) -> dict:
+           sdp_K=(4, 6), mom_delta: float = 0.1, T_mom: int = 4000, mom_reps: int = 3,
+           progress: bool = False) -> dict:
     t0 = time.time()
     L = list(TL.LEARNERS)
-    res = {"experiment": "E2 tilted family", "t": t, "eps": "1/K", "Ks": list(Ks), "learners": L, "seed": SEED_E2,
+    res = {"experiment": "E2 (paper Q6) tilted family", "t": t, "eps": "1/K", "Ks": list(Ks), "learners": L, "seed": SEED_E2,
            "seed_convention": "default_rng([seed, K, learner_index, part, rep/index]); part 0 = B_0.9 rep, "
                               "1 = curve, 2 = lower-bound check, 3 = worst-case excess, 4 = Born check",
            "T_b90": T_b90, "reps": reps, "b90_resolution": 0.01, "versions": _versions(),
@@ -148,7 +150,7 @@ def run_e2(Ks=E2_KS, t: float = 0.3, reps: int = 5, T_b90: int = 20000, T_curve:
             rng = _rng(SEED_E2, K, j, 1, 0)
             curves[str(K)][l] = [TL.success(B, K, l, rng, T=T_curve, t=t) for B in Bg]
     res["curves"] = curves
-    # P3 check: at t_B = (1/4) sqrt(K/B) every learner has success <= 1/K + 1/4
+    # Theorem 5(iii) check: at t_B = (1/4) sqrt(K/B) every learner has success <= 1/K + 1/4
     lb = {"T": T_lb, "B": {}, "t_B": {}, "p_success": {}, "bound_on_success": {}, "max_success": {}}
     for K in Ks:
         Bg = [int(b) for b in np.unique(np.round(np.logspace(np.log10(max(K / 4, 4)), 6, 13)))]
@@ -194,6 +196,28 @@ def run_e2(Ks=E2_KS, t: float = 0.3, reps: int = 5, T_b90: int = 20000, T_curve:
     # SDP threshold of the whole family versus the kappa-cover sharpness (small K)
     from .sdp import eta_star
     res["eta_sdp"] = {str(K): eta_star(TL.candidates(K)) for K in sdp_K}
+    # Algorithm 5 (median-of-means contrast learner of Theorem 5(ii)) with the random-P_k scheme
+    mom = {"delta": mom_delta, "T": T_mom, "reps": mom_reps, "blocks_m": [TL.mom_blocks(K, mom_delta) for K in Ks],
+           "seed_convention": "default_rng([seed, K, 9, 0, rep])", "b90_reps": [], "b90_mean": [], "b90_sd": []}
+    for K in Ks:
+        vals = []
+        for r in range(mom_reps):
+            rng = _rng(SEED_E2, K, 9, 0, r)
+            m = TL.mom_blocks(K, mom_delta)
+            vals.append(int(sel.b90(lambda B, _: TL.success_mom(B, K, rng, T=T_mom, t=t, delta=mom_delta), 0,
+                                    lo=2 * m, hi=1e8, rel=1.01)))
+        mom["b90_reps"].append(vals)
+        mom["b90_mean"].append(float(np.mean(vals)))
+        mom["b90_sd"].append(float(np.std(vals, ddof=1)))
+        if progress:
+            print(f"E2 Algorithm 5 K={K:2d}: B_0.9 {mom['b90_mean'][-1]:.0f}  ({time.time() - t0:.0f} s)", flush=True)
+    Kf = np.array(Ks, float)
+    mom["ratio_to_plugin_contrast"] = (np.array(mom["b90_mean"]) / np.array(res["b90_mean"]["contrast"])).tolist()
+    mom["norm_KlogK"] = (np.array(mom["b90_mean"]) * t ** 2 / (Kf * np.log(Kf))).tolist()
+    # budget at which the bound of Theorem 5(ii) falls below the gap t sin(eps)/2, so that it guarantees
+    # success probability >= 1 - delta: B > (34/t)^2 K log(K/delta)
+    mom["theorem_budget_for_1_minus_delta"] = ((34 / t) ** 2 * Kf * np.log(Kf / mom_delta)).tolist()
+    res["algorithm5"] = mom
     res["eta_kappa_cover_small"] = {str(K): TL.kappa_cover_params(K)[0] for K in sdp_K}
     res["runtime_s"] = time.time() - t0
     return res
@@ -206,10 +230,10 @@ E3_LS = [2, 3, 4, 6, 8]
 
 def run_e3(Ls=E3_LS, m: int = 10, n_inst: int = 400, T: int = 50,
            budgets=(20, 50, 100, 200, 500, 1000, 2000, 5000), M: int = CP.M_DEFAULT, n_mc: int = 400_000,
-           progress: bool = False) -> dict:
+           kappa_Ls=(2, 3, 4, 5, 6, 7, 8), progress: bool = False) -> dict:
     t0 = time.time()
     L_ = list(CP.LEARNERS)
-    res = {"experiment": "E3 coplanar family", "Ls": list(Ls), "m": m, "learners": L_, "M_random_axes": M,
+    res = {"experiment": "E3 (paper Q7) coplanar family", "Ls": list(Ls), "m": m, "learners": L_, "M_random_axes": M,
            "seed": SEED_E3, "seed_convention": "default_rng([seed, 0]) instances; [seed, L, learner_index, 1] "
                                               "selection; [seed, L, learner_index, 2] second-moment Monte Carlo",
            "versions": _versions(),
@@ -253,8 +277,31 @@ def run_e3(Ls=E3_LS, m: int = 10, n_inst: int = 400, T: int = 50,
             sel_["mean_excess"][str(L)][l] = [v[0] for v in vals]
             sel_["se"][str(L)][l] = [v[1] for v in vals]
         if progress:
-            print(f"E3 L={L}: " + "  ".join(f"{l} {sel_['mean_excess'][str(L)][l][3]:.4f}" for l in L_)
-                  + f" at B={budgets[3]} ({time.time() - t0:.0f} s)", flush=True)
+            print(f"E3 L={L}: " + "  ".join(f"{l} {sel_["mean_excess"][str(L)][l][-1]:.4f}" for l in L_)
+                  + f" at B={budgets[-1]} ({time.time() - t0:.0f} s)", flush=True)
     res["selection"] = sel_
+    # the same measurements with linear post-processing (review item: is the extra cost in the read-out?)
+    lin = {"learners": list(CP.LINEAR_LEARNERS), "mean_excess": {}, "se": {},
+           "note": "grouping_linear: random context n_l per copy (i.i.d.), statistic 2 y o (n_context . n_l); "
+                   "joint_linear: the kappa-joint axes with the same linear statistic; seeds [seed, L, 3 + index, 1]"}
+    for L in Ls:
+        lin["mean_excess"][str(L)], lin["se"][str(L)] = {}, {}
+        for j, l in enumerate(CP.LINEAR_LEARNERS):
+            rng = _rng(SEED_E3, L, 3 + j, 1)
+            vals = [CP.mean_excess(R, B, L, l, T, rng, M) for B in budgets]
+            lin["mean_excess"][str(L)][l] = [v[0] for v in vals]
+            lin["se"][str(L)][l] = [v[1] for v in vals]
+    res["selection_linear_readout"] = lin
+    # incompatibility number of one qubit's L directions: SDP threshold of every subset + covering LP
+    from . import kappa as KP
+    kap = {}
+    for L in kappa_Ls:
+        val, cover = KP.kappa_lp(L, KP.thresholds(CP.observables(L)))
+        kap[str(L)] = {"kappa": val, "closed_form_L2_sin2": float((L * np.sin(np.pi / (2 * L))) ** 2),
+                       "optimal_cover": [{"group": list(S), "weight": w} for S, w in cover.items()]}
+        if progress:
+            print(f"E3 kappa L={L}: {val:.6f}  (L^2 sin^2(pi/2L) = {kap[str(L)]['closed_form_L2_sin2']:.6f})",
+                  flush=True)
+    res["kappa_all_subsets"] = kap
     res["runtime_s"] = time.time() - t0
     return res

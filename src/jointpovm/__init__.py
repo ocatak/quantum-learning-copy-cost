@@ -2,5 +2,5 @@
 
 Companion code for the hardware implementation check of
 "The Copy Cost of Incompatibility: Minimax Bounds for Supervised Quantum Learning with Single-Copy
-Measurements" (F. Ö. Catak).
+Measurements" (Ferhat Özgur Catak).
 """

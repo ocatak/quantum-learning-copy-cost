@@ -79,3 +79,34 @@ def test_mean_excess_decreases_with_budget():
         a, _ = cp_.mean_excess(R, 50, 4, learner, 20, rng)
         b, _ = cp_.mean_excess(R, 2000, 4, learner, 20, rng)
         assert b < a
+
+
+@pytest.mark.parametrize("L", [2, 3, 4])
+def test_kappa_all_subsets_closed_form(L):
+    """kappa of L coplanar directions (SDP of every subset + covering LP) = L^2 sin^2(pi/2L)."""
+    pytest.importorskip("cvxpy")
+    from copycost import kappa as kp
+    val, _ = kp.kappa_lp(L, kp.thresholds(cp_.observables(L)))
+    assert val == pytest.approx((L * np.sin(np.pi / (2 * L))) ** 2, abs=1e-6)
+
+
+@pytest.mark.parametrize("learner", ["grouping_linear", "joint_linear"])
+def test_linear_readout_learners_unbiased(learner):
+    from copycost.estimation_cost import is_unbiased, second_moment
+    L = 4
+    axes = cp_.directions(L) if learner == "grouping_linear" else cp_.joint_axes(L)
+    E, _ = cp_.axis_povm(axes)
+    tab = cp_.linear_table(axes, L)
+    for l, A in enumerate(cp_.observables(L)):
+        assert is_unbiased(E, tab[:, l], A)
+        assert second_moment(E, tab[:, l]) == pytest.approx(2.0, abs=1e-12)
+    rng = np.random.default_rng(1)
+    R = cp_.instances(rng, 3, m=4)
+    est = cp_.estimates(R, 2000, L, learner, 400, rng)
+    assert np.abs(est.mean(0) - R @ cp_.directions(L).T).max() < 6 * np.sqrt(2 / (2000 * 400))
+
+
+def test_estimates_reject_bad_budget():
+    R = cp_.instances(np.random.default_rng(0), 2, m=2)
+    with pytest.raises(ValueError):
+        cp_.estimates(R, 0, 3, "random", 5, np.random.default_rng(0))

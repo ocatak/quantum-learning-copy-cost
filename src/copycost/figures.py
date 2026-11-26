@@ -2,7 +2,7 @@
 results/ or reference/) and returns a matplotlib figure; call ``copycost.style.setup()`` first.
 
 v1 figures (formerly make_figures.py and notebooks 02/03): fig_scaling, fig_b90, fig_pairs.
-v2 figures (experiments E1-E3, ``scripts/run_contrasts.py``): fig_pair_selection, fig_tilted, fig_coplanar.
+v2 figures (experiments E1-E3 = Q5-Q7 of the paper, Figs. 5-7, ``scripts/run_contrasts.py``): fig_pair_selection, fig_tilted, fig_coplanar.
 All figures are 6.4 in wide with two panels, in the style of fig_pairs.
 """
 from __future__ import annotations
@@ -105,14 +105,16 @@ def fig_pairs(p: dict, s: dict):
     ax = axs[0]
     tt = np.linspace(0, 90, 400); t = np.radians(tt)
     ax.plot(tt, 1 / (np.cos(t / 2) + np.sin(t / 2)), '-', color='0',
-            label=r'exact threshold $1/(\cos\frac{\theta}{2}+\sin\frac{\theta}{2})$')
+            label='exact threshold\n' + r'$1/(\cos\frac{\theta}{2}+\sin\frac{\theta}{2})$')
     ax.plot(s['pair']['theta_deg'], s['pair']['eta_sdp'], 'o', mfc='white', mec='0', mew=0.8, ms=4.2, label='SDP')
     ax.axhline(1 / np.sqrt(2), color='0.5', ls=':', lw=0.9)
     ax.text(3, 1 / np.sqrt(2) - 0.008, r'$1/\sqrt2$ (orthogonal pair)', ha='left', va='top', fontsize=7.5, color='0.3')
     ax.set_xlim(0, 90); ax.set_ylim(0.65, 1.02)
     ax.xaxis.set_major_locator(MultipleLocator(15)); ax.yaxis.set_minor_locator(AutoMinorLocator())
     ax.set_xlabel(r'angle $\theta$ between the two observables (deg)'); ax.set_ylabel(r'joint sharpness $\eta^\star(\theta)$')
-    ax.legend(loc='upper right', borderaxespad=0.2)
+    # framed legend in the empty upper right, so that its SDP marker is not read as a data point
+    ax.legend(loc='upper right', borderaxespad=0.4, frameon=True, fancybox=False, edgecolor='0.6',
+              framealpha=1.0)
     panel(ax, 'a')
     ax = axs[1]
     ax.plot([0.6, 90], [2, 2], color='0.55', ls='--', lw=0.9, label=r'cover number $G$')
@@ -190,7 +192,7 @@ def fig_pair_selection(e1: dict):
 
 def fig_tilted(e2: dict):
     """E2: (a) B_0.9 versus K with the predicted scalings; (b) worst-case expected excess risk over the
-    tilted instances versus B, with the P3 lower bound."""
+    tilted instances versus B, with the lower bound of Theorem 5(iii)."""
     K = np.array(e2["Ks"], float); t = e2["t"]; eps = 1 / K
     fig, axs = plt.subplots(1, 2, figsize=(WIDTH, 2.35)); fig.subplots_adjust(wspace=0.32)
     ax = axs[0]
@@ -204,8 +206,13 @@ def fig_tilted(e2: dict):
         _mk(ax, K, e2["b90_mean"][k], k, label=names[k], line=False)
     ax.text(7, cc * 7 * np.log(7) / t ** 2 * 0.42, r'$\propto K\log K/t^2$', fontsize=7, ha='left', va='top',
             color='0.3')
-    ax.text(5.2, cg * 5.2 * np.log(5.2) / (t * np.sin(1 / 5.2)) ** 2 * 2.6, r'$\propto K\log K/(t\sin\varepsilon)^2$',
-            fontsize=7, ha='left', va='bottom', color='0.3', rotation=0)
+    gline = lambda k: cg * k * np.log(k) / (t * np.sin(1 / k)) ** 2
+    ax.set_xscale('log'); ax.set_yscale('log'); ax.set_xlim(3.5, 23); ax.set_ylim(80, 2e7)
+    fig.canvas.draw()
+    p1, p2 = ax.transData.transform([(10, gline(10)), (14, gline(14))])
+    ang = np.degrees(np.arctan2(p2[1] - p1[1], p2[0] - p1[0]))
+    ax.text(12.5, gline(12.5) / 3.2, r'$\propto K\log K/(t\sin\varepsilon)^2$', fontsize=7, ha='center',
+            va='center', color='0.3', rotation=ang, rotation_mode='anchor')
     ax.set_xscale('log'); ax.set_yscale('log'); ax.set_xlim(3.5, 23); ax.set_ylim(80, 2e7)
     ax.set_xticks([4, 6, 8, 10, 12, 16, 20]); ax.set_xticklabels(['4', '6', '8', '10', '12', '16', '20'])
     ax.xaxis.set_minor_locator(plt.NullLocator())
@@ -222,7 +229,7 @@ def fig_tilted(e2: dict):
     ax.plot(bb, lbc, color='0.45', lw=0.8, zorder=1)
     for k in ("grouped", "joint", "contrast"):
         _mk(ax, B, wc["excess_over_sin_eps"][k], k, line=True, ms=3.4)
-    ax.text(0.04, 0.06, r'excluded by P3: $\frac{1}{16}\sqrt{K/B}$' if _usetex() else r'excluded by P3: $\sqrt{K/B}/16$',
+    ax.text(0.04, 0.06, r'excluded by Thm.~5(iii): $\frac{1}{16}\sqrt{K/B}$' if _usetex() else r'excluded by Thm. 5(iii): $\sqrt{K/B}/16$',
             transform=ax.transAxes, fontsize=7, color='0.25')
     ax.set_xscale('log'); ax.set_yscale('log'); ax.set_ylim(5e-5, 0.8); ax.set_xlim(B.min(), B.max())
     ax.set_xlabel(r'copy budget $B$' + fr' ($K={wc["K"]}$)')
@@ -258,8 +265,10 @@ def fig_coplanar(e3: dict, L_curves=(3, 8)):
             st = LEARNER_STYLE[k]
             col = '0.62' if light else st['color']
             ax.plot(B, sel_["mean_excess"][str(L)][k], marker=st['marker'],
-                    mfc='white' if st['mfc'] == 'white' else col, mec=col if (light or st['mfc'] != 'white') else '0',
-                    mew=0.8, ms=3.4, color=col, lw=0.8 if light else 0.9, ls=':' if light else st['ls'])
+                    mfc=col if light else ('white' if st['mfc'] == 'white' else col),
+                    mec=col if (light or st['mfc'] != 'white') else '0',
+                    mew=0.8, ms=2.6 if light else 3.4, color=col, lw=0.8 if light else 0.9,
+                    ls=':' if light else st['ls'], zorder=1 if light else 2)
     hl = [Line2D([], [], color='0.62', ls=':', lw=0.8), Line2D([], [], color='0', ls='-', lw=0.9)]
     ax.legend(hl, [fr'$L={L}$ ($K={e3["m"] * L}$)' for L in L_curves], loc='upper right', borderaxespad=0.2,
               handlelength=2.0)

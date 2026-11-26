@@ -1,4 +1,4 @@
-"""Experiments E1-E3 of paper v2 (contrasts, tilted family, coplanar family).
+"""Experiments E1-E3 (Q5-Q7 of the paper) (contrasts, tilted family, coplanar family).
 
     python scripts/run_contrasts.py              # all three (about 4 minutes), JSON + figures
     python scripts/run_contrasts.py e2           # one experiment

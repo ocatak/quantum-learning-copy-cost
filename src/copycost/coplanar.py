@@ -1,4 +1,4 @@
-"""Coplanar family (experiment E3).
+"""Coplanar family (experiment E3 = Q7 of the paper).
 
 m qubits; on every qubit L observables in the XZ-plane at angles phi_l = l pi / L (l = 0..L-1):
     A_{j,l} = cos(phi_l) Z_j + sin(phi_l) X_j,   Bloch vector n_l = (sin phi_l, 0, cos phi_l).
@@ -31,6 +31,7 @@ import numpy as np
 from .operators import X, Z
 
 LEARNERS = ("grouping", "joint", "random")
+LINEAR_LEARNERS = ("grouping_linear", "joint_linear")    # same measurements, linear post-processing
 M_DEFAULT = 24
 RADIUS = 0.6
 
@@ -104,6 +105,13 @@ def random_table(L: int, M: int = M_DEFAULT) -> np.ndarray:
     return np.concatenate([[D[i], -D[i]] for i in range(M)])
 
 
+def linear_table(axes: np.ndarray, L: int) -> np.ndarray:
+    """(2n, L) linear statistic 2 o (u_i . n_l) for the cells (i, o) of 'measure a uniformly random
+    axis u_i' (unbiased with second moment 2 whenever (1/n) sum_i u_i u_i^T = I_2/2)."""
+    D = 2 * axes @ directions(L).T
+    return np.concatenate([[D[i], -D[i]] for i in range(len(axes))])
+
+
 def grouping_povm(L: int) -> tuple[list[np.ndarray], list[tuple[int, int]]]:
     """Grouping as a POVM: context l (probability 1/L) measured sharply."""
     return axis_povm(directions(L))
@@ -142,6 +150,10 @@ def instances(rng: np.random.Generator, n_inst: int, m: int = 10, radius: float 
 def estimates(R: np.ndarray, B: int, L: int, learner: str, T: int, rng: np.random.Generator,
               M: int = M_DEFAULT) -> np.ndarray:
     """Estimates mu_hat (T, n_inst, m, L) from B copies for instances R (n_inst, m, 2)."""
+    if int(B) != B or B < 1:
+        raise ValueError(f"budget must be a positive integer, got {B!r}")
+    if L < 1:
+        raise ValueError(f"need L >= 1, got {L}")
     n_inst, m, _ = R.shape
     if learner == "grouping":
         n = np.full(L, B // L)
@@ -153,6 +165,10 @@ def estimates(R: np.ndarray, B: int, L: int, learner: str, T: int, rng: np.rando
         axes, table, scale = joint_axes(L), joint_table(L), 1 / (B * eta_joint(L))
     elif learner == "random":
         axes, table, scale = random_axes(M), random_table(L, M), 1 / B
+    elif learner == "grouping_linear":       # random context n_l per copy, linear estimator over all contexts
+        axes = directions(L); table, scale = linear_table(axes, L), 1 / B
+    elif learner == "joint_linear":          # kappa-joint axes, linear estimator instead of b_l / eta
+        axes = joint_axes(L); table, scale = linear_table(axes, L), 1 / B
     else:
         raise ValueError(learner)
     pu = (1 + R @ axes.T) / 2 / len(axes)                         # (n_inst, m, n_axes): P(axis i, o = +1)

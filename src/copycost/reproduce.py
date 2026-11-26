@@ -48,7 +48,7 @@ def verify_povm(seed: int = SEEDS["verify_povm"]) -> list[dict]:
 
 
 def sdp_eta() -> dict:
-    """SDP thresholds of Table 2: qubit pairs at 0, 10, ..., 90 degrees and anticommuting blocks G <= 5."""
+    """SDP thresholds of Table 3 (v2; Table 2 in v1): qubit pairs at 0, 10, ..., 90 degrees and anticommuting blocks G <= 5."""
     res = {"pair": {"theta_deg": [], "eta_sdp": []}, "block": {"G": [], "eta_sdp": []}}
     for th in np.linspace(0, 90, 10):
         res["pair"]["theta_deg"].append(float(th))
@@ -110,7 +110,7 @@ def kappa_cover(seed: int = SEEDS["kappa_cover"], random: bool = True, progress:
 
 
 def born_rule_check(seed: int = SEEDS["born_rule_check"]) -> dict:
-    """Section 6: Born-rule check of the binomial model and typical instances (one shared generator)."""
+    """Section 7 (v2): Born-rule check of the binomial model and typical instances (one shared generator)."""
     rng = np.random.default_rng(seed)
     out = {"hard": checks.hard_instance_check(rng)}
     out["typical"] = checks.typical_instances(rng)
@@ -118,7 +118,7 @@ def born_rule_check(seed: int = SEEDS["born_rule_check"]) -> dict:
 
 
 def b90_reps() -> dict:
-    """Section 6: repeatability of B_0.9 over five seeds (1000 + 17 r + G)."""
+    """Section 7 (v2): repeatability of B_0.9 over five seeds (1000 + 17 r + G)."""
     reps = {"eps": sel.EPS_DEFAULT, "K": sel.K_DEFAULT, "reps": 5, "T": 6000, "G": GS_B90}
     for L in ["grouped", "joint"]:
         reps[L] = sel.b90_repeatability(L)

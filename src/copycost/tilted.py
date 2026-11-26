@@ -1,4 +1,4 @@
-"""Tilted family (experiment E2, HOWMANY preliminary result P3).
+"""Tilted family (experiment E2 = Q6 of the paper; Theorem 5 of the paper).
 
 Z_0, P_1, ..., P_K are pairwise anticommuting Pauli strings on N = ceil(K/2) qubits (Jordan-Wigner:
 P_k = the first K Majorana strings, Z_0 = the parity Z^{(x)N}). Candidates
@@ -12,6 +12,8 @@ Learners (budget B, one copy at a time); by symmetry J = 0 in the simulations:
             the argmax. mu_k - mu_l = sin(eps) (Tr(P_k rho) - Tr(P_l rho)), so this ranks the candidates.
   grouped   each A_k measured sharply on B/K copies (G = K contexts; the B mod K extra copies go to a
             uniformly random set of candidates); argmax of the sample means.
+  mom       Algorithm 5 of the paper (median-of-means estimates of all contrasts from the random-P_k
+            scheme, max-min rule), the learner analysed in Theorem 5(ii) (``correct_mom``).
   joint     the kappa-cover measurement: with probability p measure Z_0 sharply and report b_k = z for
             every k; otherwise measure the joint POVM E_s = (I + sum_k s_k P_k/sqrt K)/2^K of P_1..P_K and
             report b_k = s_k. Every A_k then has the marginal (I + eta A_k)/2 with
@@ -28,8 +30,8 @@ Exact count laws (why no state vectors are needed). Copies are i.i.d., so counts
             outcome is a fair coin (Tr(Z_0 rho_J) = 0) and is added to every candidate alike.
 ``success_born`` checks these laws for small K by sampling every copy from the explicit operators.
 
-The module also gives the P3 one-copy bound sum_J KL(q_0 || q_J) <= 2 t^2 (``kl_sum``) and its
-consequence for selection: for t = (1/4) sqrt(K/B) every learner (adaptive or not) has average success
+The module also gives the one-copy bound sum_J KL(q_0 || q_J) <= 2 t^2 used in the proof of Theorem 5(iii)
+(``kl_sum``) and its consequence for selection: for t = (1/4) sqrt(K/B) every learner (adaptive or not) has average success
 at most 1/K + 1/4, so with probability >= 1/2 its excess risk is >= (sin eps / 8) sqrt(K/B).
 """
 from __future__ import annotations
@@ -67,6 +69,7 @@ def candidates(K: int, eps: float | None = None) -> list[np.ndarray]:
 
 def kappa_cover_params(K: int, eps: float | None = None) -> tuple[float, float]:
     """(eta, p): sharpness of every A_k under the kappa-cover measurement and the Z_0 probability."""
+    K = _check_K(K)
     eps = default_eps(K) if eps is None else eps
     eta = 1.0 / (np.cos(eps) + np.sqrt(K) * np.sin(eps))
     return float(eta), float(eta * np.cos(eps))
@@ -111,6 +114,11 @@ def success(B: int, K: int, learner: str, rng: np.random.Generator, T: int = 400
 def correct(B: int, K: int, learner: str, rng: np.random.Generator, T: int = 4000,
             t: float = T_DEFAULT, eps: float | None = None) -> np.ndarray:
     """Boolean array (T,): did trial i select J?"""
+    K = _check_K(K)
+    if int(B) != B or B < 1:
+        raise ValueError(f"budget must be a positive integer, got {B!r}")
+    if not 0 <= t <= 1:
+        raise ValueError(f"t must lie in [0, 1] (rho_J must be a state), got {t}")
     eps = default_eps(K) if eps is None else eps
     B = int(B)
     if learner == "contrast":
@@ -140,6 +148,48 @@ def correct(B: int, K: int, learner: str, rng: np.random.Generator, T: int = 400
         est = (zsum[:, None] + 2 * S - nP[:, None]) / eta             # sum of y b_k / eta over all copies
         return _argmax_is_zero(est, rng)
     raise ValueError(learner)
+
+
+def mom_blocks(K: int, delta: float) -> int:
+    """Number of blocks m = ceil(8 log(K^2/delta)) of Algorithm 5."""
+    return int(math.ceil(8 * math.log(K ** 2 / delta)))
+
+
+def correct_mom(B: int, K: int, rng: np.random.Generator, T: int = 4000, t: float = T_DEFAULT,
+                eps: float | None = None, delta: float = 0.1, chunk: int = 250) -> np.ndarray:
+    """Algorithm 5 of the paper (median-of-means contrast learner) with the random-P_k scheme of
+    Theorem 5(ii). Boolean array (T,): did trial i select J (= candidate 0)?
+
+    Each copy measures a uniformly random P_k sharply (outcome s); the unbiased contrast statistic is
+    f_ij(k, s) = K sin(eps) s ([k = i] - [k = j]). The B copies are split into m = ceil(8 log(K^2/delta))
+    blocks of n = floor(B/m) copies (the B mod m remaining copies are not used, as in the algorithm);
+    gamma_ij = median over blocks of the block means (midpoint of the two middle values for even m);
+    the learner returns argmax_i min_j gamma_ij (ties uniformly at random). Requires B >= 2m.
+    Exact count law: per block, the counts over the 2K cells (k, s) are multinomial with probabilities
+    (1 + t s [k = J]) / (2K)."""
+    K = _check_K(K)
+    eps = default_eps(K) if eps is None else eps
+    m = mom_blocks(K, delta)
+    if B < 2 * m:
+        raise ValueError(f"Algorithm 5 needs B >= 2m = {2 * m} (got B={B})")
+    n = B // m
+    p = np.full((K, 2), 0.5 / K)
+    p[0] = [(1 + t) / (2 * K), (1 - t) / (2 * K)]
+    out = np.empty(T, bool)
+    for a in range(0, T, chunk):
+        Tc = min(chunk, T - a)
+        N = rng.multinomial(n, p.ravel(), size=(Tc, m)).reshape(Tc, m, K, 2)
+        S = (N[..., 0] - N[..., 1]).astype(float)                 # (Tc, m, K): sum of s per candidate
+        Zb = (S[..., :, None] - S[..., None, :]) * (K * np.sin(eps) / n)   # block means of f_ij
+        gam = np.median(Zb, axis=1)                                 # (Tc, K, K), antisymmetric, zero diagonal
+        score = gam.min(-1)                                         # min_j gamma_ij (includes j = i: 0)
+        out[a:a + Tc] = _argmax_is_zero(score, rng)
+    return out
+
+
+def success_mom(B: int, K: int, rng: np.random.Generator, T: int = 4000, t: float = T_DEFAULT,
+                eps: float | None = None, delta: float = 0.1) -> float:
+    return float(np.mean(correct_mom(B, K, rng, T, t, eps, delta)))
 
 
 def success_grouped_exact(B: int, K: int, t: float = T_DEFAULT, eps: float | None = None) -> float:
@@ -208,7 +258,7 @@ def success_born(B: int, K: int, learner: str, rng: np.random.Generator, T: int 
     raise ValueError(learner)
 
 
-# ---------------------------------------------------------------- P3 lower bound
+# ---------------------------------------------------------------- lower bound of Theorem 5(iii)
 
 def kl_sum(effects: list[np.ndarray], P: list[np.ndarray], t: float) -> float:
     """sum_J KL(q_0 || q_J) for one POVM, q_0(o) = Tr(E_o)/d, q_J(o) = Tr(E_o (I + t P_J))/d."""
@@ -240,14 +290,31 @@ def eigenbasis_povm(H: np.ndarray) -> list[np.ndarray]:
     return [np.outer(U[:, i], U[:, i].conj()) for i in range(U.shape[1])]
 
 
+def _check_K(K: int) -> int:
+    if int(K) != K or K < 2:
+        raise ValueError(f"the tilted family needs an integer K >= 2, got {K!r}")
+    return int(K)
+
+
 def lower_bound_t(B: int, K: int) -> float:
-    """t = (1/4) sqrt(K/B) of the P3 construction (needs B >= K/4 so that t <= 1/2)."""
-    return 0.25 * np.sqrt(K / B)
+    """t = (1/4) sqrt(K/B) of the hard instances in Theorem 5(iii) of the paper. The theorem needs
+    K >= 4 and B >= K/4 (so that t <= 1/2); ValueError otherwise."""
+    K = _check_K(K)
+    if K < 4:
+        raise ValueError("Theorem 5(iii) needs K >= 4")
+    if not B >= K / 4:
+        raise ValueError(f"Theorem 5(iii) needs B >= K/4 (got B={B}, K={K})")
+    return float(0.25 * np.sqrt(K / B))
 
 
 def lower_bound_excess(B, K: int, eps: float | None = None, expected: bool = False):
-    """P3: some instance has excess risk >= (sin eps / 8) sqrt(K/B) with probability >= 1/2;
-    expected=True gives the implied bound (sin eps / 16) sqrt(K/B) on the worst expected excess risk."""
+    """Theorem 5(iii): some instance has excess risk >= (sin eps / 8) sqrt(K/B) with probability >= 1/2;
+    expected=True gives the implied bound (sin eps / 16) sqrt(K/B) on the worst expected excess risk.
+    Needs K >= 4 and B >= K/4 for every budget given; ValueError otherwise."""
+    K = _check_K(K)
+    Bs = np.asarray(B, float)
+    if K < 4 or not np.all(Bs >= K / 4):
+        raise ValueError("Theorem 5(iii) needs K >= 4 and B >= K/4")
     eps = default_eps(K) if eps is None else eps
     c = 16 if expected else 8
-    return np.sin(eps) / c * np.sqrt(K / np.asarray(B, float))
+    return np.sin(eps) / c * np.sqrt(K / Bs)

@@ -1,4 +1,4 @@
-"""Born-rule and typical-instance checks of Section 6, family H_{m,3} with q = 1 (X, Y, Z on each of m qubits).
+"""Born-rule and typical-instance checks of Section 7 (v2), family H_{m,3} with q = 1 (X, Y, Z on each of m qubits).
 
 (1) Hard instances. ``selection`` draws the statistic of each candidate as an independent binomial with
     bias eps (grouped) or eps/sqrt(G) (joint). Here the outcome probabilities are computed from the
