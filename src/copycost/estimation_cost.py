@@ -42,7 +42,10 @@ def coarse_grain(effects: list[np.ndarray], labels) -> list[np.ndarray]:
 
 
 def min_second_moment(effects: list[np.ndarray], A: np.ndarray, return_estimator: bool = False):
-    """min over unbiased f of lambda_max(sum_o f(o)^2 E_o) for one observable A."""
+    """min over unbiased f of lambda_max(sum_o f(o)^2 E_o) for one observable A.
+
+    Returns numpy.inf (and estimator None) if no unbiased estimator exists, i.e. if A is not in the
+    real span of the effects (for example the trivial POVM {I} and A = Z)."""
     import cvxpy as cp
     d = A.shape[0]
     V = [_factor(E) for E in effects]

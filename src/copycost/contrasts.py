@@ -1,4 +1,4 @@
-"""Selection between two qubit observables through their contrast (experiment E1).
+"""Selection between two qubit observables through their contrast (experiment E1 = Q5 of the paper).
 
 Pair A = a.sigma, A' = a'.sigma at angle theta (a = Z axis, a' = (sin theta, 0, cos theta));
 s = sin(theta/2), c = cos(theta/2), n2 = (a - a')/|a - a'| = (a - a')/(2s). Selecting the better of
@@ -35,6 +35,12 @@ LEARNERS = ("ideal", "grouped", "joint", "contrast")
 Z90 = float(stats.norm.ppf(0.9))
 
 
+def _check_budget(B) -> int:
+    if int(B) != B or B < 1:
+        raise ValueError(f"budget must be a positive integer, got {B!r}")
+    return int(B)
+
+
 def _cs(theta_deg: float) -> tuple[float, float]:
     t = np.radians(theta_deg)
     return float(np.cos(t / 2)), float(np.sin(t / 2))
@@ -49,8 +55,13 @@ def pair_vectors(theta_deg: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 
 
 def instance_r(theta_deg: float, g: float) -> float:
-    """Bloch length r = g/(2 sin(theta/2)) of the instance with gap g; raises if r > 1."""
+    """Bloch length r = g/(2 sin(theta/2)) of the instance with gap g; ValueError if r > 1, if g < 0
+    or if theta = 0 (no contrast direction)."""
     _, s = _cs(theta_deg)
+    if g < 0:
+        raise ValueError(f"gap must be >= 0, got {g}")
+    if s <= 0:
+        raise ValueError("theta must lie in (0, 180] degrees: at theta = 0 the observables coincide")
     r = g / (2 * s)
     if not 0 <= r <= 1:
         raise ValueError(f"gap g={g} not reachable at theta={theta_deg} (r={r:.3f})")
@@ -64,6 +75,12 @@ def per_copy_variance(theta_deg: float, learner: str, g: float = 0.0) -> float:
     g > 0: the selection instance with gap g; each value is reduced by the squared mean of its
     per-copy statistic (ideal 2 - g^2/2, grouped 4 - g^2, joint 4s(c+s) - g^2, contrast 4s^2 - g^2).
     For 'grouped' the value is exact for even B (copies split equally)."""
+    if learner not in LEARNERS:
+        raise ValueError(learner)
+    if g > 0:
+        instance_r(theta_deg, g)                          # the instance must exist (r <= 1)
+    elif g < 0:
+        raise ValueError(f"gap must be >= 0, got {g}")
     c, s = _cs(theta_deg)
     if learner == "ideal":
         return 2 - g ** 2 / 2
@@ -78,6 +95,8 @@ def per_copy_variance(theta_deg: float, learner: str, g: float = 0.0) -> float:
 
 def b90_normal(theta_deg: float, learner: str, g: float) -> float:
     """Normal approximation of B_0.9: z_0.9^2 V / g^2 with V the per-copy variance on the instance."""
+    if not g > 0:
+        raise ValueError("b90_normal needs a gap g > 0")
     return Z90 ** 2 * per_copy_variance(theta_deg, learner, g) / g ** 2
 
 
@@ -101,7 +120,7 @@ def _p_binom_above(n, p, thr):
 
 def p_correct_exact(B: int, theta_deg: float, learner: str, g: float) -> float:
     """Exact Pr[select A] = Pr[estimate > 0] + Pr[estimate = 0]/2 on the instance with gap g."""
-    B = int(B)
+    B = _check_budget(B)
     r = instance_r(theta_deg, g)
     c, s = _cs(theta_deg)
     p = (1 + r * s) / 2                                   # P(y o = +1) for a sharp A reading
@@ -135,6 +154,7 @@ def p_correct_exact(B: int, theta_deg: float, learner: str, g: float) -> float:
 
 def b90_exact(theta_deg: float, learner: str, g: float, lo: int = 1, hi: int = 1 << 22) -> int:
     """Smallest B with p_correct_exact(B) >= 0.9 (bisection on integers, then a local downward check)."""
+    instance_r(theta_deg, g)                              # ValueError for impossible instances
     f = lambda B: p_correct_exact(B, theta_deg, learner, g)
     if f(lo) >= 0.9:
         return lo
@@ -155,7 +175,7 @@ def b90_exact(theta_deg: float, learner: str, g: float, lo: int = 1, hi: int = 1
 def p_correct_mc(B: int, theta_deg: float, learner: str, g: float, rng: np.random.Generator,
                  T: int = 20000) -> float:
     """Monte Carlo Pr[select A] from T trials, drawing the outcome counts of the exact laws above."""
-    B = int(B)
+    B = _check_budget(B)
     r = instance_r(theta_deg, g)
     c, s = _cs(theta_deg)
     p = (1 + r * s) / 2
@@ -205,7 +225,7 @@ def p_correct_born(B: int, theta_deg: float, learner: str, g: float, rng: np.ran
     probabilities Tr(E rho_y) of the learner's measurement and draw the outcome. Validates the
     count-based laws used by ``p_correct_exact`` and ``p_correct_mc``."""
     from jointpovm.axes import I2, dot_sigma
-    B = int(B)
+    B = _check_budget(B)
     r = instance_r(theta_deg, g)
     _, _, n2 = pair_vectors(theta_deg)
     rho = {yv: (I2 + yv * r * dot_sigma(n2)) / 2 for yv in (1, -1)}

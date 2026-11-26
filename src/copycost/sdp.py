@@ -21,14 +21,33 @@ import numpy as np
 from .operators import X, Z
 
 
+def check_binary_observables(A, tol: float = 1e-8) -> list[np.ndarray]:
+    """Validate a family of binary observables: a nonempty list of square matrices of equal shape,
+    each Hermitian with A^2 = I. Returns the list as numpy arrays; raises ValueError otherwise."""
+    A = [np.asarray(a) for a in A]
+    if len(A) == 0:
+        raise ValueError("need at least one observable")
+    d = A[0].shape
+    for k, a in enumerate(A):
+        if a.ndim != 2 or a.shape[0] != a.shape[1] or a.shape != d:
+            raise ValueError(f"observable {k} has shape {a.shape}; all must be square of shape {d}")
+        if np.abs(a - a.conj().T).max() > tol:
+            raise ValueError(f"observable {k} is not Hermitian")
+        if np.abs(a @ a - np.eye(d[0])).max() > tol:
+            raise ValueError(f"observable {k} does not satisfy A^2 = I (not a +-1-valued observable)")
+    return A
+
+
 def solve_joint_sharpness(A: list[np.ndarray], clarabel_opts: dict | None = None,
                           return_povm: bool = False):
-    """Solve the joint-measurability SDP for the observables A (each A_k^2 = I).
+    """Solve the joint-measurability SDP for the observables A (each Hermitian with A_k^2 = I;
+    checked, ValueError otherwise).
 
     clarabel_opts: extra keyword arguments for Clarabel (e.g. tolerances); None = solver defaults.
     Returns eta*, or (eta*, {b: F_b}) with numpy effects if return_povm is True.
     """
     import cvxpy as cp
+    A = check_binary_observables(A)
     d, G = A[0].shape[0], len(A)
     eta = cp.Variable()
     outs = list(itertools.product([1, -1], repeat=G))
@@ -50,7 +69,7 @@ def solve_joint_sharpness(A: list[np.ndarray], clarabel_opts: dict | None = None
 
 
 def eta_star(A: list[np.ndarray]) -> float:
-    """eta*(A) with Clarabel's default tolerances (the setting of the paper's Table 2)."""
+    """eta*(A) with Clarabel's default tolerances (the setting of Table 3 of the paper, v2)."""
     return solve_joint_sharpness(A)
 
 

@@ -31,15 +31,33 @@ def test_born_rule_model_is_selection_model():
         assert a == b
 
 
-def test_sdp_solver_policy_raises_on_failure():
-    """An unbounded program (A_1 = 0 leaves eta unconstrained) must raise, not return a number."""
+def test_sdp_solver_policy_raises_on_failure(monkeypatch):
+    """If neither Clarabel nor SCS reports an optimal solution, the SDP must raise, not return a number."""
     pytest.importorskip("cvxpy")
+    import cvxpy as cp
     from copycost.sdp import eta_star, solve_joint_sharpness
+
+    def failing_solve(self, *a, **k):
+        self._status = cp.SOLVER_ERROR
+    monkeypatch.setattr(cp.Problem, "solve", failing_solve)
     with pytest.raises(RuntimeError):
-        eta_star([0 * Z])
+        eta_star([Z])
+    monkeypatch.undo()
     eta, F = solve_joint_sharpness([Z, Z], return_povm=True)
     assert eta == pytest.approx(1, abs=1e-6)
     assert np.allclose(sum(F.values()), np.eye(2), atol=1e-6)
+
+
+def test_sdp_input_validation():
+    from copycost.sdp import solve_joint_sharpness
+    with pytest.raises(ValueError):
+        solve_joint_sharpness([])
+    with pytest.raises(ValueError):
+        solve_joint_sharpness([0 * Z])
+    with pytest.raises(ValueError):
+        solve_joint_sharpness([np.array([[0, 1], [0, 0]], complex)])
+    with pytest.raises(ValueError):
+        solve_joint_sharpness([Z, np.eye(4)])
 
 
 def test_one_sdp_implementation():

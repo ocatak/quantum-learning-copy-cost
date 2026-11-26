@@ -88,3 +88,44 @@ def test_b90_exact_is_first_crossing_and_ordering():
         assert v == pytest.approx(C.b90_normal(theta, L, g), rel=0.03)
     assert b["contrast"] < b["joint"] < b["ideal"] < b["grouped"]
     assert b["grouped"] / b["ideal"] == pytest.approx(2, rel=0.01)
+
+
+@pytest.mark.parametrize("theta", [5.0, 20.0, 45.0, 60.0, 90.0])
+@pytest.mark.parametrize("g", [0.0, 0.02, 0.3])
+def test_variance_exact_from_operators(theta, g):
+    """Per-copy variances computed exactly from the measurement operators equal the closed forms."""
+    from jointpovm.axes import I2, dot_sigma
+    if g > 2 * np.sin(np.radians(theta) / 2):
+        pytest.skip("instance does not exist (r > 1)")
+    r = 0.0 if g == 0 else C.instance_r(theta, g)
+    _, _, n2 = C.pair_vectors(theta)
+    rho = {yv: (I2 + yv * r * dot_sigma(n2)) / 2 for yv in (1, -1)}
+
+    def moments(effects, values):          # E[y v], E[v^2] with y uniform
+        m1 = sum(0.5 * yv * np.real(np.trace(E @ rho[yv])) * v for yv in (1, -1) for E, v in zip(effects, values))
+        m2 = sum(0.5 * np.real(np.trace(E @ rho[yv])) * v ** 2 for yv in (1, -1) for E, v in zip(effects, values))
+        return m1, m2
+    for learner in C.LEARNERS:
+        st = C._effects(theta, learner)
+        if learner == "ideal":
+            (a1, a2), (b1, b2) = moments(*st[0]), moments(*st[1])
+            var = (a2 - a1 ** 2) + (b2 - b1 ** 2)
+        elif learner == "grouped":        # 1:1 split: per copy 2 z_A or -2 z_A'
+            (a1, a2), (b1, b2) = moments(*st[0]), moments(*st[1])
+            var = 2 * (a2 - a1 ** 2) + 2 * (b2 - b1 ** 2)
+        else:
+            m1, m2 = moments(*st[0])
+            var = m2 - m1 ** 2
+        expect = C.per_copy_variance(theta, learner, g)
+        assert var == pytest.approx(expect, abs=1e-12), learner
+
+
+def test_input_validation():
+    with pytest.raises(ValueError):
+        C.per_copy_variance(1.0, "contrast", 0.02)        # r > 1: instance does not exist
+    with pytest.raises(ValueError):
+        C.instance_r(0.0, 0.02)
+    with pytest.raises(ValueError):
+        C.b90_normal(20.0, "joint", 0.0)
+    with pytest.raises(ValueError):
+        C.p_correct_exact(0, 20.0, "joint", 0.02)

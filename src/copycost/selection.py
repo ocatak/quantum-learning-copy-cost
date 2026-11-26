@@ -24,6 +24,8 @@ def success_nonadaptive(B: int, G: int, learner: str, rng: np.random.Generator,
               'joint'  : one joint POVM per block at sharpness 1/sqrt(G) on every copy.
               'oracle' : non-physical, all K sharp outcomes on every copy (the G = 1 baseline).
     """
+    if G < 1 or K % G:
+        raise ValueError(f"G must divide K (got G={G}, K={K})")
     m = K // G
     if learner == "grouped":
         n = np.full(G, B // G)
@@ -95,7 +97,7 @@ def b90(fun, G: int, lo: float = 10, hi: float = 2e6, rel: float = 1.02, iters: 
 
 def b90_repeatability(learner: str, G_values=(1, 2, 3, 5, 6, 9, 10, 15, 18), reps: int = 5, T: int = 6000,
                       K: int = K_DEFAULT, eps: float = EPS_DEFAULT) -> dict:
-    """Repeatability of B_0.9 (Section 6): the bisection of ``b90`` rerun with independent seeds
+    """Repeatability of B_0.9 (Section 7 of v2): the bisection of ``b90`` rerun with independent seeds
     1000 + 17 r + G for run r and context number G. Reproduces reference/b90_reps.json."""
     G_values = list(G_values)
     vals = np.zeros((reps, len(G_values)))

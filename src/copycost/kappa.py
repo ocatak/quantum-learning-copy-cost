@@ -9,7 +9,7 @@ Algorithm 1 has two stages:
 This module also computes the partition version kappa_part, the cover number G (chromatic
 number of the conflict graph), Lambda = max_psi sum_k <psi|A_k|psi>^2 and the subfamily
 lower bound max_{A'} |A'| / Lambda(A') of Proposition 5, and reruns the 5-cycle example
-(Section 5) and the random-family test of Open problem 2 (Section 7).
+(Section 5) and the random-family test of Open problem 2 (Section 8). Section numbers refer to v2 of the paper.
 
 All randomised functions take the generator explicitly. Calling them in the order of
 notebooks/05_kappa_and_checks.ipynb with seed 11 reproduces reference/kappa_cover.json.
@@ -53,6 +53,8 @@ def eta_star_group(A: list[np.ndarray], S) -> float:
 
 def thresholds(A: list[np.ndarray], groups=None) -> dict:
     """Stage 1 of Algorithm 1: eta*(C) for every group C (all nonempty subsets by default)."""
+    from .sdp import check_binary_observables
+    A = check_binary_observables(A)
     K = len(A)
     if groups is None:
         groups = [S for r in range(1, K + 1) for S in itertools.combinations(range(K), r)]
