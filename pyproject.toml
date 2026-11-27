@@ -4,19 +4,22 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "quantum-learning-copy-cost"
-version = "1.1.0"
-description = "Code for 'The Copy Cost of Incompatibility: Minimax Bounds for Supervised Quantum Learning with Single-Copy Measurements': joint measurability, contrasts, unsharp POVMs and the copy complexity of selecting among incompatible quantum observables"
+version = "2.0.0"
+description = "Code for 'The Copy Cost of Incompatibility: How Many Quantum Samples Does Model Selection Need?': Algorithms 1-5 and the simulations of Section 6"
 readme = "README.md"
 requires-python = ">=3.11"
 authors = [{ name = "Ferhat Özgur Catak" }]
 keywords = ["quantum learning theory", "sample complexity", "incompatible observables", "joint measurability",
-            "POVM", "unsharp measurement", "contrast estimation", "model selection", "semidefinite programming", "qiskit", "randomized measurements",
-            "readout error mitigation"]
+            "POVM", "model selection", "semidefinite programming"]
 classifiers = [
     "Programming Language :: Python :: 3",
     "Intended Audience :: Science/Research",
     "Topic :: Scientific/Engineering :: Physics",
 ]
+dependencies = ["numpy", "scipy", "cvxpy", "matplotlib"]
+
+[project.optional-dependencies]
+test = ["pytest"]
 
 [project.urls]
 Repository = "https://github.com/ocatak/quantum-learning-copy-cost"
@@ -27,4 +30,5 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["slow: statistical tests (run by default; deselect with -m 'not slow')"]
+addopts = "-m 'not slow'"
+markers = ["slow: full statistical or end-to-end tests (run with `pytest -m slow`)"]

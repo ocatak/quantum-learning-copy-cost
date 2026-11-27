@@ -1,114 +1,129 @@
-"""Exact operator checks (tests 1-4): POVM reconstruction from circuits, rotations, threshold, edge cases."""
+"""operators.py: Pauli strings, anticommuting sets, H_{m,G}, qubit pairs, T_{K,eps} and their explicit POVMs."""
 import numpy as np
 import pytest
 
-from jointpovm import schemes as S
-from jointpovm.axes import I2, PAULIS, dot_sigma, pair_vectors
-from jointpovm.circuits import measurement_projectors, rotation_unitary
-from jointpovm.povm import analytic_pair_povm, analytic_xyz_povm, effective_povm, marginal
-
-THETAS = [0.0, 10.0, 20.0, 30.0, 45.0, 60.0, 75.0, 90.0]
-TOL = 1e-10
+from copycost import operators as op
 
 
-def _check_povm(E):
-    for e in E.values():
-        assert np.allclose(e, e.conj().T, atol=TOL)
-        assert np.linalg.eigvalsh(e).min() > -TOL
-    assert np.allclose(sum(E.values()), I2, atol=TOL)
+def _acomm(a, b):
+    return a @ b + b @ a
 
 
-@pytest.mark.parametrize("theta", THETAS)
-def test_pair_povm_from_circuits(theta):
-    sch = S.pair_joint(theta)
-    E = effective_povm(sch)
-    _check_povm(E)
-    a, b = pair_vectors(theta)
-    eta = S.pair_eta(theta)
-    assert np.allclose(marginal(E, 0), (I2 + eta * dot_sigma(a)) / 2, atol=TOL)
-    assert np.allclose(marginal(E, 1), (I2 + eta * dot_sigma(b)) / 2, atol=TOL)
-    Ea = analytic_pair_povm(theta)
-    for key in Ea:
-        assert np.allclose(E[key], Ea[key], atol=TOL), key
-    # state-independent joint statistic: sum_jk jk E_jk = x I
-    assert np.allclose(sum(j * k * e for (j, k), e in E.items()), S.pair_x(theta) * I2, atol=TOL)
+@pytest.mark.parametrize("q", [1, 2, 3, 4])
+def test_anticommuting_set(q):
+    A = op.anticommuting_set(q)
+    d = 2 ** q
+    assert len(A) == 2 * q + 1
+    for i, a in enumerate(A):
+        assert np.allclose(a @ a, np.eye(d))
+        for j, b in enumerate(A):
+            if i != j:
+                assert np.allclose(_acomm(a, b), 0)
 
 
-def test_xyz_povm_from_circuits():
-    E = effective_povm(S.xyz_joint())
-    _check_povm(E)
-    for k, P in enumerate(PAULIS):
-        assert np.allclose(marginal(E, k), (I2 + P / np.sqrt(3)) / 2, atol=TOL)
-    Ea = analytic_xyz_povm()
-    for key in Ea:
-        assert np.allclose(E[key], Ea[key], atol=TOL), key
+def test_pauli_and_commute():
+    assert np.allclose(op.pauli("XZ"), np.kron(op.X, op.Z))
+    assert op.commute(op.pauli("XX"), op.pauli("ZZ"))
+    assert not op.commute(op.X, op.Z)
+    assert op.is_commuting([op.pauli("XX"), op.pauli("ZZ"), op.pauli("YY")], (0, 1, 2))
+    with pytest.raises(ValueError):
+        op.pauli("XA")
 
 
-def _all_axes():
-    axes = []
-    for th in THETAS + [120.0, 180.0]:
-        axes += S.pair_joint(th).axes + S.pair_grouped(th).axes
-    axes += S.xyz_joint().axes + S.xyz_grouped().axes
-    rng = np.random.default_rng(0)
-    axes += list(v / np.linalg.norm(v) for v in rng.normal(size=(20, 3)))
-    axes += [np.array([0, 0, -1.0]), np.array([0, -1.0, 0]), np.array([-1.0, 0, 0])]
-    return axes
+@pytest.mark.parametrize("m,G", [(2, 3), (3, 2), (2, 5), (2, 1)])
+def test_block_family(m, G):
+    A = op.block_family(m, G)
+    assert len(A) == m * G
+    d = 2 ** (m * op.block_qubits(G))
+    for k, a in enumerate(A):
+        assert a.shape == (d, d) and np.allclose(a @ a, np.eye(d))
+        assert abs(np.trace(a)) < 1e-12
+    for blk in op.blocks(m, G):
+        for i in blk:
+            for j in blk:
+                if i != j:
+                    assert np.allclose(_acomm(A[i], A[j]), 0)
+    for ctx in op.contexts(m, G):
+        assert op.is_commuting(A, ctx)
+    assert op.block_qubits(3) == 1 and op.block_qubits(5) == 2 and op.block_qubits(1) == 1
+    # strings of different blocks commute
+    assert op.commute(A[0], A[G])
 
 
-def test_rotations():
-    Z = PAULIS[2]
-    for n in _all_axes():
-        U = rotation_unitary(n)
-        assert np.allclose(U.conj().T @ Z @ U, dot_sigma(n), atol=1e-12, rtol=0), n
-        P = measurement_projectors(n)
-        assert np.allclose(P[0] - P[1], dot_sigma(n), atol=1e-12, rtol=0)
+@pytest.mark.parametrize("G,q", [(2, 1), (3, 1), (4, 2), (5, 2), (7, 3)])
+def test_block_joint_povm(G, q):
+    """eq. (jointpovm): a POVM with marginals (I + A_i/sqrt(G))/2; and sum_i <A_i>^2 <= 1 (Lemma 1)."""
+    A = op.anticommuting_set(q)[:G]
+    d = 2 ** q
+    F = op.joint_povm(A)
+    assert min(np.linalg.eigvalsh(e).min() for e in F.values()) > -1e-12
+    assert np.allclose(sum(F.values()), np.eye(d))
+    for i in range(G):
+        marg = sum(e for b, e in F.items() if b[i] == 1)
+        assert np.allclose(marg, (np.eye(d) + A[i] / np.sqrt(G)) / 2)
+    rng = np.random.default_rng(1)
+    for _ in range(300):
+        v = rng.normal(size=d) + 1j * rng.normal(size=d)
+        v /= np.linalg.norm(v)
+        assert sum(np.real(v.conj() @ a @ v) ** 2 for a in A) <= 1 + 1e-12
 
 
-@pytest.mark.parametrize("theta", THETAS)
-def test_threshold_closed_form(theta):
-    t = np.radians(theta)
-    assert np.isclose(S.pair_eta(theta), 1 / (np.cos(t / 2) + np.sin(t / 2)), atol=1e-15)
-    assert np.isclose(1 / S.pair_eta(theta) ** 2, 1 + np.sin(t), atol=1e-12)
+def test_block_instance_born_rule():
+    """Tr(F_b rho_{h,s}) = 2^-G (1 + s eps b_h / sqrt(G)): the law used by the block simulation."""
+    G, eps = 3, 0.3
+    A = op.anticommuting_set(1)[:G]
+    F = op.joint_povm(A)
+    for s in (1, -1):
+        rho = op.block_instance(A, 0, s, eps)
+        for b, e in F.items():
+            assert np.real(np.trace(e @ rho)) == pytest.approx(2 ** -G * (1 + s * eps * b[0] / np.sqrt(G)))
 
 
-@pytest.mark.parametrize("theta", [0.0, 20.0, 90.0])
-def test_threshold_sdp(theta):
-    pytest.importorskip("cvxpy")
-    from jointpovm.sdp import eta_star
-    a, b = pair_vectors(theta)
-    assert abs(eta_star([dot_sigma(a), dot_sigma(b)]) - S.pair_eta(theta)) < 1e-6
+@pytest.mark.parametrize("theta", [5, 20, 60, 90])
+def test_pair_threshold_povm(theta):
+    """The bisector / anti-bisector POVM is a POVM with marginals (I + eta A)/2 at eta = 1/(c+s)."""
+    A = op.pair_observables(theta)
+    E = op.pair_joint_povm(theta)
+    eta = op.pair_threshold(theta)
+    assert np.allclose(sum(E.values()), np.eye(2))
+    assert min(np.linalg.eigvalsh(e).min() for e in E.values()) > -1e-12
+    for k in range(2):
+        marg = sum(e for b, e in E.items() if b[k] == 1)
+        assert np.allclose(marg, (np.eye(2) + eta * A[k]) / 2)
+    a, ap, n1, n2 = op.pair_vectors(theta)
+    assert np.linalg.norm(a - ap) == pytest.approx(2 * np.sin(np.radians(theta) / 2))
+    assert n1 @ n2 == pytest.approx(0, abs=1e-12)
 
 
-def test_sdp_xyz():
-    pytest.importorskip("cvxpy")
-    from jointpovm.sdp import eta_star
-    assert abs(eta_star(list(PAULIS)) - 1 / np.sqrt(3)) < 1e-6
+@pytest.mark.parametrize("K", [2, 4, 6])
+def test_tilted_family(K):
+    Z0, P = op.tilted_strings(K)
+    d = Z0.shape[0]
+    assert d == 2 ** op.tilted_qubits(K)
+    ops = [Z0] + P
+    for i, a in enumerate(ops):
+        for j, b in enumerate(ops):
+            if i != j:
+                assert np.allclose(_acomm(a, b), 0)
+    A = op.tilted_family(K)
+    for a in A:
+        assert np.allclose(a @ a, np.eye(d))
+    rho = op.tilted_instance(K, 1, 0.3)
+    mu = [np.real(np.trace(a @ rho)) for a in A]
+    assert np.allclose(mu, 0.3 * np.sin(1 / K) * (np.arange(K) == 1))
 
 
-def test_edge_cases():
-    s0 = S.pair_joint(0.0)
-    assert s0.axis_labels == ["n1"] and np.allclose(s0.probs, [1.0])
-    assert s0.n_axes == 1                       # no n2 circuit is built at theta = 0
-    s180 = S.pair_joint(180.0)
-    assert s180.axis_labels == ["n2"]
-    assert np.isclose(S.pair_eta(90.0), 1 / np.sqrt(2), atol=1e-15)
-    assert np.isclose(S.pair_x(90.0), 0.0, atol=1e-15)
-    for bad in (-1.0, 180.5, np.nan, np.inf, "abc", None):
-        with pytest.raises(ValueError):
-            S.pair_joint(bad)
-        with pytest.raises(ValueError):
-            S.pair_eta(bad)
-
-
-def test_multinomial_allocation_not_stratified():
-    """Shot counts per axis must vary between seeds (i.i.d. axis choice), and sum to N."""
-    from jointpovm.sampling import Config, allocate
-    cfg = Config("x", S.pair_joint(45.0), "ry35", 10_000)
-    counts = []
-    for seed in range(5):
-        sp = allocate(cfg, np.random.default_rng(seed))
-        assert sum(s.shots for s in sp) == 10_000
-        counts.append(tuple(s.shots for s in sp))
-    assert len(set(counts)) > 1
-    g = allocate(Config("g", S.pair_grouped(45.0), "ry35", 10_001), np.random.default_rng(0))
-    assert [s.shots for s in g] == [5001, 5000]
+@pytest.mark.parametrize("K", [2, 4, 6])
+def test_kappa_cover_povm(K):
+    eps = 1 / K
+    eta, p = op.kappa_cover_params(K)
+    assert eta == pytest.approx(1 / (np.cos(eps) + np.sqrt(K) * np.sin(eps)), abs=1e-15)
+    assert p == pytest.approx(eta * np.cos(eps))
+    F = op.kappa_cover_povm(K)
+    d = 2 ** op.tilted_qubits(K)
+    assert min(np.linalg.eigvalsh(e).min() for e in F.values()) > -1e-12
+    assert np.allclose(sum(F.values()), np.eye(d))
+    for k, a in enumerate(op.tilted_family(K)):
+        assert np.allclose(sum(e for b, e in F.items() if b[k] == 1), (np.eye(d) + eta * a) / 2)
+    with pytest.raises(ValueError):
+        op.kappa_cover_params(1)
