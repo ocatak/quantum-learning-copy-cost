@@ -6,6 +6,9 @@
 
 **Ferhat Özgur Catak** · University of Stavanger
 
+**[Read the paper (PDF)](paper/catak2026-copy-cost-of-incompatibility.pdf)** · arXiv version in moderation
+
+[![Paper](https://img.shields.io/badge/paper-PDF-333333)](paper/catak2026-copy-cost-of-incompatibility.pdf)
 [![Python](https://img.shields.io/badge/python-%E2%89%A53.11-3776AB?logo=python&logoColor=white)](pyproject.toml)
 [![Release](https://img.shields.io/badge/release-v2.0.0-555555)](https://github.com/ocatak/quantum-learning-copy-cost/releases/tag/v2.0.0)
 [![Tests](https://img.shields.io/badge/tests-pytest-555555?logo=pytest&logoColor=white)](tests/)
@@ -40,6 +43,7 @@ enter the shaded region.</sub></p>
 
 ## Contents
 
+- [Paper](#paper)
 - [Installation](#installation)
 - [Quick start](#quick-start)
 - [Reproducing the paper](#reproducing-the-paper)
@@ -48,6 +52,10 @@ enter the shaded region.</sub></p>
 - [Repository structure](#repository-structure)
 - [Testing](#testing)
 - [Citation](#citation)
+
+## Paper
+
+The full paper is in [`paper/catak2026-copy-cost-of-incompatibility.pdf`](paper/catak2026-copy-cost-of-incompatibility.pdf) (18 pages, the version submitted to arXiv). The arXiv link will be added here once the preprint is announced.
 
 ## Installation
 
@@ -155,6 +163,7 @@ quantum-learning-copy-cost/
 │   ├── simulations.py     exact simulations of Section 6
 │   ├── figures.py         the three paper figures
 │   └── style.py           grayscale Matplotlib style
+├── paper/                 the paper (PDF)
 ├── scripts/reproduce.py   regenerates results/ and figures/
 ├── notebooks/             five walkthrough notebooks with saved outputs
 ├── results/               the JSON results quoted in the paper
@@ -164,6 +173,7 @@ quantum-learning-copy-cost/
 
 | Path | Description |
 |---|---|
+| [`paper/`](paper/) | The paper: [`catak2026-copy-cost-of-incompatibility.pdf`](paper/catak2026-copy-cost-of-incompatibility.pdf) |
 | [`src/copycost/`](src/copycost/) | The Python package `copycost` |
 | [`scripts/reproduce.py`](scripts/reproduce.py) | End-to-end reproduction of Section 6 |
 | [`notebooks/`](notebooks/) | Walkthrough notebooks |
@@ -192,7 +202,8 @@ If you use this code, please cite the paper (see also [`CITATION.cff`](CITATION.
   author = {Catak, Ferhat {\"O}zgur},
   title  = {The Copy Cost of Incompatibility: How Many Quantum Samples Does Model Selection Need?},
   year   = {2026},
-  note   = {Preprint. Code: \url{https://github.com/ocatak/quantum-learning-copy-cost}}
+  note   = {Preprint, submitted to arXiv},
+  url    = {https://github.com/ocatak/quantum-learning-copy-cost/blob/main/paper/catak2026-copy-cost-of-incompatibility.pdf}
 }
 ```
 
