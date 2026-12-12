@@ -7,19 +7,24 @@ authors:
     given-names: Ferhat Özgur
     affiliation: University of Stavanger
 repository-code: "https://github.com/ocatak/quantum-learning-copy-cost"
-version: 2.0.0
-date-released: 2026-11-26
+version: 2.1.0
+date-released: 2026-12-12
 keywords:
   - quantum learning theory
+  - quantum machine learning
   - sample complexity
+  - model selection
   - incompatible observables
   - joint measurability
   - POVM
-  - model selection
+  - single-copy measurements
+  - shadow tomography
+  - best-arm identification
+  - minimax rates
 abstract: >-
   Python code for "The Copy Cost of Incompatibility: How Many Quantum Samples Does Model Selection Need?":
-  Algorithms 1-5 of the paper (incompatibility number by semidefinite and linear programming, cover learner,
-  contrast learner, two-candidate contrast test, bandit selection) and the simulations of Section 6
+  Algorithms 1-6 of the paper (incompatibility number by semidefinite and linear programming, cover learner,
+  contrast learner, two-candidate contrast test, bandit selection, block learner) and the simulations of Section 6
   (anticommuting blocks, qubit pairs, tilted family).
 preferred-citation:
   type: article
@@ -30,3 +35,5 @@ preferred-citation:
       affiliation: University of Stavanger
   year: 2026
   status: preprint
+  doi: 10.5281/zenodo.25124764
+  url: "https://doi.org/10.5281/zenodo.25124764"
