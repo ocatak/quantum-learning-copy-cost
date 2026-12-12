@@ -65,6 +65,57 @@ def test_seqhalving_is_worse_and_improves_with_budget():
     assert hi > 0.99 and lo < g
 
 
+def test_p_beats_nulls_exact():
+    assert sim.p_beats_nulls(10, 0.3, 0) == 1.0
+    p = (1 + 0.3) / 2                                     # n = 1, one null: win outright, or win a tie with a coin
+    assert sim.p_beats_nulls(1, 0.3, 1) == pytest.approx(p * 0.5 + 0.5 * (p * 0.5 + (1 - p) * 0.5))
+    assert sim.p_beats_nulls(50, 0.0, 9) == pytest.approx(0.1)          # no signal: symmetric
+    n, eps, brute = 4, 0.4, 0.0                           # brute force with two nulls
+    px = stats.binom.pmf(range(n + 1), n, (1 + eps) / 2)
+    p0 = stats.binom.pmf(range(n + 1), n, 0.5)
+    for x in range(n + 1):
+        for a in range(n + 1):
+            for b in range(n + 1):
+                if x >= max(a, b):
+                    brute += px[x] * p0[a] * p0[b] / (1 + (a == x) + (b == x))
+    assert sim.p_beats_nulls(n, eps, 2) == pytest.approx(brute)
+    rng = np.random.default_rng(4)                        # the cover learner of Fig. 1 with n copies per context
+    exact = sim.p_beats_nulls(500, 0.1, 89)
+    mc = sim.success_nonadaptive(1500, 3, "grouped", rng, T=40000)
+    assert abs(exact - mc) < 4.5 * math.sqrt(exact * (1 - exact) / 40000)
+    assert 0 <= sim.p_beats_nulls(4000, 0.1, 9 * 10 ** 6 - 1) <= 1
+    with pytest.raises(ValueError):
+        sim.p_beats_nulls(-1, 0.1, 3)
+
+
+def test_b90_cover_exact():
+    f = lambda n: sim.p_beats_nulls(n, sim.EPS_DEFAULT, sim.K_DEFAULT - 1)
+    for G in (1, 3, 9):
+        b = sim.b90_cover_exact(G)
+        assert b % G == 0 and f(b // G) >= 0.9 > f(b // G - 1)
+    assert sim.b90_cover_exact(1) == pytest.approx(1507, rel=0.03)      # Monte Carlo value of Section 6.1: 1507 G
+
+
+def test_moss_winner_stats_and_blockselect():
+    rng = np.random.default_rng(5)
+    assert sim.moss_winner_stats(50, 1, rng) == {"uniform": 1.0, "last_half": 1.0, "most_played": 1.0}
+    lo = sim.moss_winner_stats(200, 3, rng, T=500)
+    hi = sim.moss_winner_stats(20000, 3, rng, T=500)
+    for r in sim.RULES_BLOCK:
+        assert 0 <= lo[r] <= 1 and hi[r] > lo[r]
+    assert hi["most_played"] >= hi["last_half"] >= hi["uniform"]
+    short = sim.moss_winner_stats(2, 5, rng, T=100)       # B1 < G: only arms 0 and 1 are played
+    assert short["uniform"] == 0.5
+    a = sim.success_blockselect(400, 3, rng, T=500)       # default rule: 'last_half', Algorithm 6 as stated
+    b = sim.success_blockselect(40000, 3, rng, T=500)
+    assert 0 < a < b < 1
+    for bad in (dict(B=1, G=3), dict(B=100, G=4), dict(B=100, G=3, recommend="bogus")):
+        with pytest.raises(ValueError):
+            sim.success_blockselect(rng=rng, **bad)
+    with pytest.raises(ValueError):
+        sim.moss_winner_stats(0, 3, rng)
+
+
 def test_bisect_b90_monotone_curve():
     f = lambda B, G: 1.0 if B >= 1234 else 0.0
     assert 1234 <= sim.bisect_b90(f, 0, lo=10, hi=1e6, rel=1.001) <= 1234 * 1.001 + 1

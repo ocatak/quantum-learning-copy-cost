@@ -260,3 +260,54 @@ def test_bandit_select_tilted():
         assert e <= 49 * np.sin(eps) * math.sqrt(K / B)                       # Remark 1
     with pytest.raises(ValueError):
         al.bandit_select(2, P, dist, rng)
+
+
+# ------------------------------------------------------------------ Algorithm 6
+
+def test_commuting_joint_povm_marginals():
+    A = op.block_family(3, 2)
+    obs = [A[0], A[3], A[4]]                              # one candidate per block
+    E, b = al.commuting_joint_povm(obs)
+    assert E.shape == (8, 8, 8) and b.shape == (8, 3)
+    rng = np.random.default_rng(3)
+    v = rng.normal(size=(8, 8)) + 1j * rng.normal(size=(8, 8))
+    rho = v @ v.conj().T
+    rho /= np.trace(rho).real
+    p = al.born_probs(E, [rho])[0]
+    for j, Aj in enumerate(obs):                          # each outcome has the law of its own sharp measurement
+        assert p @ b[:, j] == pytest.approx(np.real(np.trace(Aj @ rho)))
+    with pytest.raises(ValueError):
+        al.commuting_joint_povm([A[0], A[1]])             # two candidates of one block anticommute
+
+
+@pytest.mark.parametrize("winner", ["uniform", "last_half", "most_played"])
+def test_block_select_matches_simulation(winner):
+    """Algorithm 6 (Born-rule sampling on explicit operators) vs the simulation of Section 6.1, hidden index 0."""
+    m, G, eps, B, T = 2, 2, 0.5, 60, 600
+    A, dist = _block_dist(m, G, eps)
+    rng = np.random.default_rng(21)
+    p_alg = np.mean([al.block_select(B, A, m, G, dist, rng, winner=winner) == 0 for _ in range(T)])
+    p_sim = sim.success_blockselect(B, G, np.random.default_rng(22), T=40000, K=m * G, eps=eps, recommend=winner)
+    se = math.sqrt(p_sim * (1 - p_sim) / T + p_sim * (1 - p_sim) / 40000)
+    assert abs(p_alg - p_sim) < 4.5 * se
+    assert 0.2 < p_sim < 0.97                             # the comparison is informative
+
+
+def test_block_select_bound_and_validation():
+    m, G, eps, h = 3, 2, 0.6, 3                           # hidden index in block 1, arm 1
+    A, dist = _block_dist(m, G, eps, h=h)
+    mu = dist.mu(A)
+    assert mu[h] == pytest.approx(eps) and np.abs(np.delete(mu, h)).max() < 1e-12
+    rng = np.random.default_rng(9)
+    mean_ex = []
+    for B in (2, 3, 60, 1500):                            # B1 < G for B = 2
+        ex = [al.excess_risk(mu, al.block_select(B, A, m, G, dist, rng)) for _ in range(40)]
+        mean_ex.append(np.mean(ex))
+        assert mean_ex[-1] <= 139 * math.sqrt(G / B) + 3 * math.sqrt(math.log(2 * m) / B)  # Proposition 4(iii)
+    assert mean_ex[-1] < 0.25 * mean_ex[0]
+    with pytest.raises(ValueError):
+        al.block_select(1, A, m, G, dist, rng)
+    with pytest.raises(ValueError):
+        al.block_select(10, A[:-1], m, G, dist, rng)
+    with pytest.raises(ValueError):
+        al.block_select(10, A, m, G, dist, rng, winner="bogus")

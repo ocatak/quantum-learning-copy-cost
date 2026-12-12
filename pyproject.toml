@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "quantum-learning-copy-cost"
-version = "2.0.0"
-description = "Code for 'The Copy Cost of Incompatibility: How Many Quantum Samples Does Model Selection Need?': Algorithms 1-5 and the simulations of Section 6"
+version = "2.1.0"
+description = "Code for 'The Copy Cost of Incompatibility: How Many Quantum Samples Does Model Selection Need?': Algorithms 1-6 and the simulations of Section 6"
 readme = "README.md"
 requires-python = ">=3.11"
 authors = [{ name = "Ferhat Özgur Catak" }]

@@ -18,7 +18,7 @@
 
 ---
 
-This repository contains the code behind the paper: Algorithms 1–5 implemented line by line on explicit operators and
+This repository contains the code behind the paper: Algorithms 1–6 implemented line by line on explicit operators and
 POVMs, the exact simulations of Section 6, and notebooks that walk through every experiment.
 
 **The question.** Picking the best of $K$ classical models costs only $\log K$ in sample complexity, because every model
@@ -95,13 +95,14 @@ A single script regenerates every result file and figure of Section 6:
 
 ```bash
 python scripts/reproduce.py                  # all of Section 6, about 6 minutes on one laptop core
-python scripts/reproduce.py tilted           # one part: blocks (6.1), pairs (6.2) or tilted (6.3)
+python scripts/reproduce.py tilted           # one part: blocks (6.1), pairs (6.2), tilted (6.3) or blocks_adaptive
 python scripts/reproduce.py --figures-only   # redraw the figures from results/ without recomputing
 ```
 
 | Section | Experiment | Result file | Figure |
 |---|---|---|---|
 | 6.1 | Anticommuting blocks $H_{m,G}$, $K = 90$ | [`results/blocks.json`](results/blocks.json) | [`fig_scaling.pdf`](figures/fig_scaling.pdf) |
+| 6.1 | Block learner (Algorithm 6) against the cover learner on $H_{m,G}$ | [`results/blocks_adaptive.json`](results/blocks_adaptive.json) | [`fig_blocks_adaptive.pdf`](figures/fig_blocks_adaptive.pdf) |
 | 6.2 | Two qubit observables at angle $\theta$ | [`results/pairs.json`](results/pairs.json) | [`fig_pair_selection.pdf`](figures/fig_pair_selection.pdf) |
 | 6.3 | Tilted family $T_{K,\varepsilon}$, $K = 4,\dots,20$ | [`results/tilted.json`](results/tilted.json) | [`fig_tilted.pdf`](figures/fig_tilted.pdf) |
 
@@ -135,6 +136,7 @@ Links point to release `v2.0.0`, the version cited in the paper.
 | Algorithm 3 · ContrastLearner | [`contrast_learner`](https://github.com/ocatak/quantum-learning-copy-cost/blob/v2.0.0/src/copycost/algorithms.py#L240), with the scheme [`random_pauli_scheme`](https://github.com/ocatak/quantum-learning-copy-cost/blob/v2.0.0/src/copycost/algorithms.py#L217) and its cost [`scheme_cost`](https://github.com/ocatak/quantum-learning-copy-cost/blob/v2.0.0/src/copycost/algorithms.py#L233) |
 | Algorithm 4 · ContrastTest | [`contrast_test`](https://github.com/ocatak/quantum-learning-copy-cost/blob/v2.0.0/src/copycost/algorithms.py#L264) |
 | Algorithm 5 · BanditSelect (MOSS) | [`bandit_select`](https://github.com/ocatak/quantum-learning-copy-cost/blob/v2.0.0/src/copycost/algorithms.py#L282) |
+| Algorithm 6 · BlockSelect (one MOSS bandit per block, then the block winners) | [`block_select`](src/copycost/algorithms.py), with [`commuting_joint_povm`](src/copycost/algorithms.py) (added after release `v2.0.0`) |
 
 **Families of observables** — [`src/copycost/operators.py`](src/copycost/operators.py)
 
@@ -151,6 +153,7 @@ Links point to release `v2.0.0`, the version cited in the paper.
 | Section 6.1, Fig. 1 | [`run_blocks`](https://github.com/ocatak/quantum-learning-copy-cost/blob/v2.0.0/src/copycost/simulations.py#L138) | $B_{0.9} \approx 1507\,G$; slopes $1500 \pm 7$ (grouped) and $1498 \pm 14$ (joint) |
 | Section 6.2, Fig. 2 | [`run_pairs`](https://github.com/ocatak/quantum-learning-copy-cost/blob/v2.0.0/src/copycost/simulations.py#L338) | ratios to the ideal learner at 20°: 0.0603 (contrast), 0.402 (joint), 2.00 (grouped) |
 | Section 6.3, Fig. 3 | [`run_tilted`](https://github.com/ocatak/quantum-learning-copy-cost/blob/v2.0.0/src/copycost/simulations.py#L487) | grouping needs 409× more copies than contrasts at $K = 20$ |
+| Section 6.1, block learner | [`run_blocks_adaptive`](src/copycost/simulations.py) (added after release `v2.0.0`) | at $K = 90$ Algorithm 6 needs 1.7 to 2.3 times the copies of the cover learner, and fewer than the cover learner from $K = 9 \times 10^5$ at $G = 3$; with the block winners drawn from all rounds instead of the last half it needs 5.1 to 11.9 times |
 | Every number in Section 6 | [`section6_numbers`](https://github.com/ocatak/quantum-learning-copy-cost/blob/v2.0.0/tests/test_reproduce.py#L24) | checked against the committed results |
 
 ## Repository structure
@@ -159,9 +162,9 @@ Links point to release `v2.0.0`, the version cited in the paper.
 quantum-learning-copy-cost/
 ├── src/copycost/          the package
 │   ├── operators.py       Pauli strings, the families H_{m,G}, T_{K,eps}, qubit pairs, joint POVMs
-│   ├── algorithms.py      Algorithms 1–5 with Born-rule sampling
+│   ├── algorithms.py      Algorithms 1–6 with Born-rule sampling
 │   ├── simulations.py     exact simulations of Section 6
-│   ├── figures.py         the three paper figures
+│   ├── figures.py         the paper figures
 │   └── style.py           grayscale Matplotlib style
 ├── paper/                 the paper (PDF)
 ├── scripts/reproduce.py   regenerates results/ and figures/

@@ -1,4 +1,4 @@
-"""Algorithms 1-5 of "The Copy Cost of Incompatibility", implemented line by line on explicit operators
+"""Algorithms 1-6 of "The Copy Cost of Incompatibility", implemented line by line on explicit operators
 and POVMs (dense matrices, small dimensions) with exact Born-rule sampling.
 
     Algorithm 1  compute_cover      ComputeCover: measurement schedule behind kappa (offline, no data)
@@ -6,6 +6,7 @@ and POVMs (dense matrices, small dimensions) with exact Born-rule sampling.
     Algorithm 3  contrast_learner   ContrastLearner: median-of-means estimates of all risk differences
     Algorithm 4  contrast_test      ContrastTest: selection between two candidates (quantum A/B test)
     Algorithm 5  bandit_select      BanditSelect: MOSS selection on the tilted family
+    Algorithm 6  block_select       BlockSelect: adaptive selection on anticommuting blocks
 
 Variable names follow the pseudocode (``eta_C``, ``F_C``, ``w``, ``kappa_w``, ``T``, ``S``, ``n_b``, ``Zbar``,
 ``gamma``, ``N``, ``r_hat``, ``I``, ...). Comments ``# line n`` refer to the numbered lines of the algorithm box.
@@ -304,3 +305,85 @@ def bandit_select(B: int, P: list[np.ndarray], dist: Distribution, rng: np.rando
         r_hat[k] += (reward - r_hat[k]) / N[k]
     tau = int(rng.integers(0, B))                                        # line 7: tau uniform in [B]; return I_tau
     return int(I[tau])
+
+
+# ================================================================== Algorithm 6: BlockSelect
+
+def commuting_joint_povm(obs: list[np.ndarray]) -> tuple[np.ndarray, np.ndarray]:
+    """Exact joint reading of m pairwise-commuting binary observables on one copy (a context, Algorithm 1 line 3):
+    effects F_b = prod_j (I + b_j A_j)/2 for b in {+-1}^m. Returns the effects (2^m, d, d) and the outcomes b (2^m, m).
+    The marginal law of b_j is that of a sharp measurement of A_j alone."""
+    obs = [np.asarray(a) for a in obs]
+    if not is_commuting(obs, range(len(obs))):
+        raise ValueError("the observables do not commute pairwise")
+    d = obs[0].shape[0]
+    outcomes = np.array(list(itertools.product([1, -1], repeat=len(obs))), float)
+    effects = []
+    for b in outcomes:
+        F = np.eye(d, dtype=complex)
+        for bj, Aj in zip(b, obs):
+            F = F @ (np.eye(d) + bj * Aj) / 2
+        effects.append(F)
+    return effects_array(effects), outcomes
+
+
+def _moss_arm(t: int, N: np.ndarray, r_hat: np.ndarray, horizon: int, rng: np.random.Generator) -> int:
+    """The MOSS rule of Algorithm 5 (lines 3-4) with len(N) arms and the given horizon, in round t = 1, 2, ...:
+    every arm once, then the arm with the largest index r_hat + sqrt(max(log(horizon/(G N)), 0)/N)."""
+    G = len(N)
+    if t <= G:
+        return t - 1
+    return _argmax(r_hat + np.sqrt(np.maximum(np.log(horizon / (G * N)), 0) / N), rng)
+
+
+def block_select(B: int, A: list[np.ndarray], m: int, G: int, dist: Distribution, rng: np.random.Generator,
+                 winner: str = "last_half") -> int:
+    """Algorithm 6, BlockSelect. Input: budget B >= 2, the candidates A[j*G + i] = A_{j,i} of H_{m,G} (as returned by
+    ``operators.block_family``) and the sampling oracle. Stage 1 runs one MOSS bandit per block; in every round the m
+    chosen candidates, one per block, are read exactly on the same copy. Stage 2 reads the m block winners exactly on
+    fresh copies and returns the one with the largest sum of y_t b_{j,t}. Returns the index j*G + i (0-based).
+
+    winner = 'last_half' is the algorithm as stated: the winner of a block is its play in a round tau drawn uniformly
+    from the last ceil(B1/2) rounds. Two variants of line 6 are provided for the simulations: 'uniform' draws tau from
+    all B1 rounds (Proposition 4(iii) then holds with the constant 70 instead of 139), and 'most_played' keeps the arm
+    played most often (not covered by Proposition 4(iii))."""
+    if len(A) != m * G:
+        raise ValueError("need m*G candidates")
+    if B < 2:
+        raise ValueError("Algorithm 6 needs B >= 2")
+    if winner not in ("uniform", "last_half", "most_played"):
+        raise ValueError(winner)
+    B1, B2 = -(-B // 2), B // 2                                          # line 1: B1 <- ceil(B/2), B2 <- floor(B/2)
+    N = np.zeros((m, G))                                                 # pulls and mean reward of arm i in block j
+    r_hat = np.zeros((m, G))
+    I = np.zeros((B1, m), int)
+    readings: dict[tuple, tuple[np.ndarray, np.ndarray]] = {}
+
+    def reading(arms: tuple) -> tuple[np.ndarray, np.ndarray]:
+        """Born probabilities P[s, o] and outcomes b[o] of the exact joint reading of A_{j, arms[j]}, j = 1..m."""
+        if arms not in readings:
+            E, b = commuting_joint_povm([A[j * G + i] for j, i in enumerate(arms)])
+            readings[arms] = (born_probs(E, dist.states), b)
+        return readings[arms]
+
+    for t in range(1, B1 + 1):                                           # line 2: for t = 1..B1
+        arms = tuple(_moss_arm(t, N[j], r_hat[j], B1, rng) for j in range(m))   # line 3: MOSS rule in every block
+        I[t - 1] = arms                                                  #         (if B1 < G only arms 1..B1 are pulled)
+        P, b = reading(arms)
+        s = dist.draw(1, rng)[0]                                         # line 4: fresh example; read the m candidates on one copy
+        o = min(int((np.cumsum(P[s]) < rng.random()).sum()), len(b) - 1)
+        reward = (1 + dist.labels[s] * b[o]) / 2                         # line 5: block j gets the reward (1 + y_t b_{j,t})/2
+        for j, i in enumerate(arms):
+            N[j, i] += 1
+            r_hat[j, i] += (reward[j] - r_hat[j, i]) / N[j, i]
+    if winner == "most_played":                                          # variant of line 6: the most-played arm of every block
+        winners = tuple(_argmax(N[j], rng) for j in range(m))
+    else:                                                                # line 6: tau uniform in the last ceil(B1/2) rounds;
+        first = 0 if winner == "uniform" else B1 - (-(-B1 // 2))         #         winner of block j is I_{j,tau} ('uniform': all rounds)
+        tau = int(rng.integers(first, B1))
+        winners = tuple(int(i) for i in I[tau])
+    E, b = commuting_joint_povm([A[j * G + i] for j, i in enumerate(winners)])
+    y, o = observe(dist, E, B2, rng)                                     # lines 7-8: B2 fresh examples; read the m winners
+    S = (y[:, None] * b[o]).sum(0) if B2 > 0 else np.zeros(m)            # line 9: j_hat <- argmax_j sum_t y_t b_{j,t}
+    j_hat = _argmax(S, rng)
+    return int(j_hat * G + winners[j_hat])                               #         return (j_hat, winner of block j_hat)

@@ -1,10 +1,12 @@
-"""The three figures of the paper (grayscale, vector PDF, 6.4 in wide, two panels each). Every function takes the
+"""The figures of the paper (grayscale, vector PDF, 6.4 in wide, two panels each). Every function takes the
 result dictionary written by ``scripts/reproduce.py`` and returns a matplotlib figure; call
 ``copycost.style.setup()`` first.
 
     fig_scaling         Fig. 1  (results/blocks.json)   success on anticommuting blocks, raw and normalised budget
     fig_pair_selection  Fig. 2  (results/pairs.json)    B_0.9 of four learners vs angle; success curve at 20 degrees
     fig_tilted          Fig. 3  (results/tilted.json)   B_0.9 vs K; worst-case expected excess risk at K = 8
+    fig_blocks_adaptive         (results/blocks_adaptive.json)  B_0.9 of the block learner (Algorithm 6) and of
+                                the cover learner on anticommuting blocks, against G and against K
 """
 from __future__ import annotations
 
@@ -127,7 +129,7 @@ def fig_tilted(e2: dict):
     K = np.array(e2["Ks"], float); t = e2["t"]; eps = 1 / K
     fig, axs = plt.subplots(1, 2, figsize=(WIDTH, 2.35)); fig.subplots_adjust(wspace=0.32)
     ax = axs[0]
-    names = {"contrast": r"contrast (random $P_k$)", "joint": r"$\kappa$-cover POVM", "grouped": r"grouped ($G=K$)"}
+    names = {"contrast": r"contrast (random $P_k$)", "joint": r"joint POVM of Thm.~4(i)" if _usetex() else "joint POVM of Thm. 4(i)", "grouped": r"grouped ($G=K$)"}
     kk = np.linspace(K.min(), K.max(), 100)
     cc = np.mean(np.array(e2["b90_mean"]["contrast"]) * t ** 2 / (K * np.log(K)))
     cg = np.mean(e2["norm_grouped_K3logK"])
@@ -167,4 +169,34 @@ def fig_tilted(e2: dict):
     ax.set_ylabel(r'$\max_t \mathbb{E}[\text{excess risk}]/\sin\varepsilon$' if _usetex()
                   else r'$\max_t$ E[excess risk]$/\sin\varepsilon$')
     panel(ax, 'b')
+    return fig
+
+
+# ------------------------------------------------------------------ block learner (Algorithm 6)
+
+BLOCK_STYLE = {                       # grayscale: marker, face colour, line colour, line style, legend label
+    "cover": dict(marker='o', mfc='0.55', color='0.55', ls='--', label=r'cover learner ($G$ contexts)'),
+    "block_last_half": dict(marker='s', mfc='white', color='0', ls='-', label='block learner (Alg. 6)'),
+    "block_uniform": dict(marker='^', mfc='0', color='0', ls='-.', label='block learner, all rounds'),
+    "block_most_played": dict(marker='D', mfc='white', color='0.45', ls=':', label='block learner, most played'),
+}
+
+
+def fig_blocks_adaptive(r: dict):
+    """B_0.9 on the hard instances of H_{m,G}: the cover learner on G contexts and the block learner (Algorithm 6)
+    as stated and with the two other rules for the block winners. (a) K = 90 against G; (b) G = 3 against K = 3m."""
+    fig, axs = plt.subplots(1, 2, figsize=(WIDTH, 2.45)); fig.subplots_adjust(wspace=0.30)
+    for ax, part, x, xlabel, lab in ((axs[0], r["fixed_K"], r["fixed_K"]["G"],
+                                      fr'number of contexts $G$ ($K={r["fixed_K"]["K"]}$)', 'a'),
+                                     (axs[1], r["fixed_G"], r["fixed_G"]["K"],
+                                      fr'number of candidates $K$ ($G={r["fixed_G"]["G"]}$)', 'b')):
+        for k, st in BLOCK_STYLE.items():
+            ax.plot(x, part[k], marker=st['marker'], mfc=st['mfc'], mec='0' if st['mfc'] == 'white' else st['color'],
+                    mew=0.8, ms=4.0, ls=st['ls'], color=st['color'], lw=0.9,
+                    label=st['label'].replace('Alg. 6', 'Alg.~6') if _usetex() else st['label'])
+        ax.set_yscale('log'); ax.set_xlabel(xlabel); ax.set_ylabel(r'$B_{0.9}$')
+        panel(ax, lab)
+    axs[0].set_xticks(r["fixed_K"]["G"]); axs[0].set_xlim(1.5, 9.5); axs[0].set_ylim(1.5e3, 1.2e6)
+    axs[0].legend(loc='upper left', borderaxespad=0.2, handlelength=2.4, labelspacing=0.25)
+    axs[1].set_xscale('log'); axs[1].set_ylim(2.5e3, 6e4)
     return fig

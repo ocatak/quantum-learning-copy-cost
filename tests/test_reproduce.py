@@ -19,6 +19,7 @@ from copycost import simulations as sim
 
 ROOT = Path(__file__).resolve().parents[1]
 R = {n: json.loads((ROOT / "results" / f"{n}.json").read_text()) for n in ("blocks", "pairs", "tilted")}
+RA = json.loads((ROOT / "results" / "blocks_adaptive.json").read_text())      # Algorithm 6 against the cover learner
 
 
 def section6_numbers(blocks, pairs, tilted) -> dict:
@@ -187,14 +188,42 @@ def test_tilted_k4_bit_identical():
     assert float(max(ex)) == w["excess_over_sin_eps"]["contrast"][0]
 
 
+def test_blocks_adaptive_results():
+    """results/blocks_adaptive.json: the exact cover column is recomputed, and for G = 2 the committed B_0.9 of every
+    rule is checked with the same seeds (the success probability is at least 0.9 there, as the bisection found)."""
+    a, b = RA["fixed_K"], RA["fixed_G"]
+    assert set(RA) == {"eps", "T", "rel", "seed", "fixed_K", "fixed_G"} and RA["seed"] == sim.SEED_BLOCKS_ADAPTIVE
+    assert a["cover"] == [sim.b90_cover_exact(G, a["K"], RA["eps"]) for G in a["G"]]
+    assert b["cover"] == [sim.b90_cover_exact(b["G"], K, RA["eps"]) for K in b["K"]]
+    G, m = a["G"][0], a["K"] // a["G"][0]
+    for r in sim.RULES_BLOCK:
+        B = a[f"block_{r}"][0]
+        B1, B2 = -(-B // 2), B // 2
+        q = sim.moss_winner_stats(B1, G, sim._rng(RA["seed"], G, B1), RA["T"], RA["eps"])[r]
+        assert q * sim.p_beats_nulls(B2, RA["eps"], m - 1) >= 0.9
+        assert all(x <= y for x, y in zip(b[f"block_{r}"], b[f"block_{r}"][1:]))       # non-decreasing in m
+    # the orderings quoted with the results
+    assert all(u > l > c for u, l, c in zip(a["block_uniform"], a["block_last_half"], a["cover"]))
+    assert b["block_last_half"][-1] < b["cover"][-1] and b["block_last_half"][0] > b["cover"][0]
+    # the numbers quoted in Section 6.1 of the paper
+    ratio = lambda k: [x / c for x, c in zip(a[k], a["cover"])]
+    assert [round(x, 1) for x in (min(ratio("block_last_half")), max(ratio("block_last_half")))] == [1.7, 2.3]
+    assert [round(x, 1) for x in (min(ratio("block_uniform")), max(ratio("block_uniform")))] == [5.1, 11.9]
+    assert [round(x, 2) for x in (min(ratio("block_most_played")), max(ratio("block_most_played")))] == [0.73, 0.99]
+    assert (b["cover"][0], b["cover"][-1]) == (4473, 13026)
+    assert (min(b["block_last_half"]), max(b["block_last_half"])) == (10205, 11007)
+    first = next(K for K, x, c in zip(b["K"], b["block_last_half"], b["cover"]) if x < c)
+    assert first == 900000
+
+
 def test_figures_are_drawn_from_results(tmp_path):
     import matplotlib
     matplotlib.use("pdf")
     from copycost import figures, style
     style.setup()
     for fn, key in ((figures.fig_scaling, "blocks"), (figures.fig_pair_selection, "pairs"),
-                    (figures.fig_tilted, "tilted")):
-        fig = fn(R[key])
+                    (figures.fig_tilted, "tilted"), (figures.fig_blocks_adaptive, "blocks_adaptive")):
+        fig = fn({**R, "blocks_adaptive": RA}[key])
         assert len(fig.axes) == 2
         fig.savefig(tmp_path / f"{key}.pdf")
         assert (tmp_path / f"{key}.pdf").stat().st_size > 10000
@@ -216,7 +245,7 @@ def _diff(new, ref, path=""):
 
 @pytest.mark.slow
 def test_full_reproduction_is_bit_identical(tmp_path):
-    """scripts/reproduce.py (about 6 minutes) regenerates results/ and figures/ exactly."""
+    """scripts/reproduce.py (about 10 minutes) regenerates results/ and figures/ exactly."""
     spec = importlib.util.spec_from_file_location("reproduce", ROOT / "scripts" / "reproduce.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -224,7 +253,8 @@ def test_full_reproduction_is_bit_identical(tmp_path):
     for name in ("blocks", "pairs", "tilted"):
         new = json.loads((tmp_path / "r" / f"{name}.json").read_text())
         assert _diff(new, R[name]) == [], name
-    for fig in ("fig_scaling", "fig_pair_selection", "fig_tilted"):
+    assert _diff(json.loads((tmp_path / "r" / "blocks_adaptive.json").read_text()), RA) == []
+    for fig in ("fig_scaling", "fig_pair_selection", "fig_tilted", "fig_blocks_adaptive"):
         assert (tmp_path / "f" / f"{fig}.pdf").stat().st_size > 10000
     assert section6_numbers(*[json.loads((tmp_path / "r" / f"{n}.json").read_text())
                               for n in ("blocks", "pairs", "tilted")]) == section6_numbers(R["blocks"], R["pairs"], R["tilted"])

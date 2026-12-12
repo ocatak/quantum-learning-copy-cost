@@ -5,13 +5,16 @@ to 10^6 copies and thousands of trials are cheap. Agreement of these laws with t
 (and with Algorithms 2-4 of ``copycost.algorithms``) is checked in ``tests/``.
 
     6.1  anticommuting blocks   success_nonadaptive, success_seqhalving, bisect_b90, run_blocks
+         block learner          p_beats_nulls, moss_winner_stats, success_blockselect, b90_cover_exact,
+                                run_blocks_adaptive (Algorithm 6 against the cover learner)
     6.2  two qubit observables  per_copy_variance, p_correct_exact, p_correct_mc, b90_exact, run_pairs
     6.3  tilted family          success (contrast / grouped / joint), correct_mom (Algorithm 3), run_tilted
 
 Every random part takes its generator explicitly. ``run_blocks`` uses one generator, seed 20261114, consumed in a
 fixed order (curves, then B_0.9), and seeds 1000 + 17 r + G for the repeatability runs; ``run_pairs`` and
 ``run_tilted`` seed every item independently with ``default_rng([seed, ...item indices])``. A rerun gives
-bit-identical results (``tests/test_reproduce.py``).
+bit-identical results (``tests/test_reproduce.py``). ``run_blocks_adaptive`` seeds every stage-1 simulation with
+``default_rng([seed, G, B1])``.
 """
 from __future__ import annotations
 
@@ -29,6 +32,7 @@ LEARNERS_PAIR = ("ideal", "grouped", "joint", "contrast")
 LEARNERS_TILTED = ("contrast", "grouped", "joint")
 T_DEFAULT = 0.3                      # signal t of the tilted hard instances
 SEED_BLOCKS, SEED_PAIRS, SEED_TILTED = 20261114, 20261125, 20261126
+SEED_BLOCKS_ADAPTIVE = 20261212
 
 
 def _rng(*key) -> np.random.Generator:
@@ -161,6 +165,153 @@ def run_blocks(seed: int = SEED_BLOCKS, T: int = 4000, T_b90: int = 6000, progre
     res["b90"] = b90
     res["repeats"] = {"reps": 5, "T": 6000, "G": GS_B90,
                       "grouped": b90_repeatability("grouped"), "joint": b90_repeatability("joint")}
+    return res
+
+
+# ------------------------------------------------------------------ 6.1, adaptive: the block learner (Algorithm 6)
+# Hard instances of H_{m,G} with hidden candidate h = (block 0, arm 0). In every block the statistic y b of a
+# candidate is a +-1 variable with mean eps for the hidden candidate and 0 for every other one, and the outcomes
+# of different blocks are independent. Algorithm 6 succeeds if the winner of block 0 is the hidden candidate
+# (stage 1, a G-armed bandit; the other blocks do not matter, since all their candidates have mean 0) and this
+# winner then has the largest count among the m winners (stage 2, B2 fresh copies). The two stages use different
+# copies, so the success probability is the product of the two probabilities; the second one is computed exactly.
+
+def p_beats_nulls(n: int, eps: float, n_null: int) -> float:
+    """Exact probability that a count X ~ Bin(n, (1+eps)/2) is selected as the largest among itself and ``n_null``
+    independent Bin(n, 1/2) counts, ties broken uniformly at random. With p and F the pmf and cdf of Bin(n, 1/2)
+    and M = n_null + 1, this is sum_x P[X = x] (F(x)^M - F(x-1)^M) / (M p(x))."""
+    if n < 0 or n_null < 0:
+        raise ValueError("n and n_null must be non-negative")
+    if n_null == 0:
+        return 1.0
+    M = n_null + 1
+    sd = math.sqrt(n) / 2
+    lo = max(0, int(n / 2 - 40 * sd - 2))
+    hi = min(n, int(n * (1 + eps) / 2 + 40 * sd + 2))
+    x = np.arange(lo, hi + 1)
+    px = stats.binom.pmf(x, n, (1 + eps) / 2)
+    p0 = stats.binom.pmf(x, n, 0.5)
+    F = stats.binom.cdf(x, n, 0.5)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        u = np.where(F > 0, p0 / F, 1.0)                              # P[null = x | null <= x]
+        # (F^M - (F - p0)^M) / (M p0) = F^(M-1) (1 - (1-u)^M) / (M u), computed without cancellation
+        ratio = np.where(u > 1e-300, -np.expm1(M * np.log1p(-np.minimum(u, 1.0))) / (M * np.maximum(u, 1e-300)), 1.0)
+        term = np.where(F > 0, np.exp((M - 1) * np.log(np.maximum(F, 1e-300))) * ratio, 0.0)
+    return float(np.clip(np.sum(px * term), 0.0, 1.0))
+
+
+def moss_winner_stats(B1: int, G: int, rng: np.random.Generator, T: int = 2000, eps: float = EPS_DEFAULT) -> dict:
+    """Stage 1 of Algorithm 6 in the block of the hidden candidate: T independent runs of MOSS with G arms and
+    horizon B1; arm 0 has reward mean (1+eps)/2 and the other arms 1/2. Returns the probability that the block
+    winner is arm 0 under three rules for choosing the winner:
+
+    'last_half'    a play drawn uniformly from the last ceil(B1/2) rounds, as in Algorithm 6 (the mean fraction of
+                   plays of arm 0 in these rounds). The regret of these rounds is at most the total regret, which
+                   gives the constant 139 of Proposition 4(iii);
+    'uniform'      a play drawn uniformly from all B1 rounds (Proposition 4(iii) then holds with the constant 70);
+    'most_played'  the arm played most often. This rule is not covered by Proposition 4(iii)."""
+    if B1 < 1 or G < 1:
+        raise ValueError("need B1 >= 1 and G >= 1")
+    if G == 1:
+        return {"uniform": 1.0, "last_half": 1.0, "most_played": 1.0}
+    p = np.full(G, 0.5)
+    p[0] = (1 + eps) / 2
+    N = np.zeros((T, G))
+    S = np.zeros((T, G))
+    rows = np.arange(T)
+    L = -(-B1 // 2)                                                   # length of the last half
+    N0_before = np.zeros(T)
+    for t in range(B1):
+        if t == B1 - L:
+            N0_before = N[:, 0].copy()                                # plays of arm 0 before the last half
+        if t < G:                                                     # every arm once (arms 1..B1 only if B1 < G)
+            I = np.full(T, t)
+        else:                                                         # MOSS index, ties broken at random
+            index = S / N + np.sqrt(np.maximum(np.log(B1 / (G * N)), 0) / N) + 1e-12 * rng.random((T, G))
+            I = index.argmax(1)
+        r = rng.random(T) < p[I]
+        N[rows, I] += 1
+        S[rows, I] += r
+    most = (N + 1e-9 * rng.random((T, G))).argmax(1)
+    return {"uniform": float(np.mean(N[:, 0]) / B1), "last_half": float(np.mean(N[:, 0] - N0_before) / L),
+            "most_played": float(np.mean(most == 0))}
+
+
+def success_blockselect(B: int, G: int, rng: np.random.Generator, T: int = 2000, K: int = K_DEFAULT,
+                        eps: float = EPS_DEFAULT, recommend: str = "last_half") -> float:
+    """Pr[k_hat = h] of the block learner (Algorithm 6) with budget B on the hard instances of H_{m,G}, K = mG.
+    Stage 1 is simulated (``moss_winner_stats``), stage 2 is exact (``p_beats_nulls``).
+    recommend = 'last_half' is Algorithm 6 as stated; 'uniform' and 'most_played' are the variants described in
+    ``moss_winner_stats``."""
+    if G < 1 or K % G:
+        raise ValueError(f"G must divide K (got G={G}, K={K})")
+    if B < 2:
+        raise ValueError("Algorithm 6 needs B >= 2")
+    if recommend not in RULES_BLOCK:
+        raise ValueError(recommend)
+    B1, B2 = -(-B // 2), B // 2
+    return moss_winner_stats(B1, G, rng, T, eps)[recommend] * p_beats_nulls(B2, eps, K // G - 1)
+
+
+def b90_cover_exact(G: int, K: int = K_DEFAULT, eps: float = EPS_DEFAULT) -> int:
+    """Exact B_0.9 of the cover learner on G sharp contexts with the same number n of copies per context: G times
+    the smallest n at which the hidden candidate beats the K - 1 others with probability at least 0.9."""
+    f = lambda n: p_beats_nulls(n, eps, K - 1)
+    lo, hi = 1, 2
+    while f(hi) < 0.9:
+        lo, hi = hi, 2 * hi
+    while hi - lo > 1:
+        mid = (lo + hi) // 2
+        lo, hi = (lo, mid) if f(mid) >= 0.9 else (mid, hi)
+    while hi > 1 and f(hi - 1) >= 0.9:                                # the curve is not exactly monotone in n (ties)
+        hi -= 1
+    return G * hi
+
+
+RULES_BLOCK = ("uniform", "last_half", "most_played")
+GS_ADAPTIVE = [2, 3, 5, 9]                    # fixed K = 90, as in Fig. 1
+G_FIXED, MS_ADAPTIVE = 3, [30, 300, 3000, 30000, 300000, 3000000]
+
+
+def run_blocks_adaptive(seed: int = SEED_BLOCKS_ADAPTIVE, T: int = 2000, rel: float = 1.03,
+                        progress: bool = False) -> dict:
+    """Section 6.1, adaptive learners: B_0.9 on the hard instances of H_{m,G} for the cover learner on G contexts
+    (exact), the block learner as stated in Algorithm 6 ('block_last_half') and its two variants ('block_uniform',
+    'block_most_played'); (a) K = 90 and G = 2, 3, 5, 9, (b) G = 3 and m from 30 to 3 x 10^6. The stage-1 simulation
+    for (G, B1) is seeded with [seed, G, B1] and shared by the three rules and by all m."""
+    eps = EPS_DEFAULT
+    cache: dict[tuple, dict] = {}
+
+    def stage1(B1: int, G: int) -> dict:
+        if (G, B1) not in cache:
+            cache[(G, B1)] = moss_winner_stats(B1, G, _rng(seed, G, B1), T, eps)
+        return cache[(G, B1)]
+
+    def b90_block(G: int, m: int, rule: str) -> int:
+        fun = lambda B, G_: stage1(-(-B // 2), G_)[rule] * p_beats_nulls(B // 2, eps, m - 1)
+        return int(bisect_b90(fun, G, lo=10, hi=4e6, rel=rel))
+
+    res = {"eps": eps, "T": T, "rel": rel, "seed": seed}
+    a = {"K": K_DEFAULT, "G": GS_ADAPTIVE, "cover": [], **{f"block_{r}": [] for r in RULES_BLOCK}}
+    for G in GS_ADAPTIVE:
+        m = K_DEFAULT // G
+        a["cover"].append(b90_cover_exact(G, K_DEFAULT, eps))
+        for r in RULES_BLOCK:
+            a[f"block_{r}"].append(b90_block(G, m, r))
+        if progress:
+            print(f"blocks_adaptive: K=90 G={G}: cover {a['cover'][-1]}  " +
+                  "  ".join(f"{r} {a['block_' + r][-1]}" for r in RULES_BLOCK), flush=True)
+    res["fixed_K"] = a
+    b = {"G": G_FIXED, "m": MS_ADAPTIVE, "K": [G_FIXED * m for m in MS_ADAPTIVE], "cover": [],
+         **{f"block_{r}": [] for r in RULES_BLOCK}}
+    for m in MS_ADAPTIVE:
+        b["cover"].append(b90_cover_exact(G_FIXED, G_FIXED * m, eps))
+        for r in RULES_BLOCK:
+            b[f"block_{r}"].append(b90_block(G_FIXED, m, r))
+        if progress:
+            print(f"blocks_adaptive: G={G_FIXED} m={m}: cover {b['cover'][-1]}  " +
+                  "  ".join(f"{r} {b['block_' + r][-1]}" for r in RULES_BLOCK), flush=True)
+    res["fixed_G"] = b
     return res
 
 
